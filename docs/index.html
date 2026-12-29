@@ -3,84 +3,82 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Crewloop: a self-checking agent crew for Claude Code</title>
+<title>crewloop: a self-checking agent crew for Claude Code</title>
 <meta name="description" content="Workers build, a tester tries to break it, an evaluator scores it, and failures go back until the work passes.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2048%2048%22%20role%3D%22img%22%20aria-label%3D%22crewloop%22%3E%0A%20%20%3Crect%20width%3D%2248%22%20height%3D%2248%22%20rx%3D%2211%22%20fill%3D%22%231b1740%22/%3E%0A%20%20%3Cpath%20d%3D%22M37%2024a13%2013%200%201%201-4.2-9.6%22%20fill%3D%22none%22%20stroke%3D%22%233ee6b0%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22/%3E%0A%20%20%3Cpath%20d%3D%22M34.5%207.5v8h-8%22%20fill%3D%22none%22%20stroke%3D%22%233ee6b0%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%0A%20%20%3Cg%20fill%3D%22%23fff%22%3E%3Ccircle%20cx%3D%2218.5%22%20cy%3D%2227%22%20r%3D%222.8%22/%3E%3Ccircle%20cx%3D%2224%22%20cy%3D%2220.5%22%20r%3D%222.8%22/%3E%3Ccircle%20cx%3D%2229.500%22%20cy%3D%2227%22%20r%3D%222.800%22/%3E%3C/g%3E%0A%3C/svg%3E%0A">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600;700&display=swap">
 <style>
-:root{--bg:#fff;--soft:#f5f5fb;--card:#fff;--text:#17152e;--muted:#5a5774;--line:#e3e2ef;--brand:#4b3fd1;--mint:#0b8a66;--code:#17152e;--codetext:#e8e6ff;--codebar:#221f45}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#100e22;--soft:#181533;--card:#181533;--text:#ebe9fb;--muted:#a5a1c4;--line:#2e2a55;--brand:#a79dff;--mint:#3ee6b0;--code:#0a0918;--codebar:#1f1b40}}
-:root[data-theme=dark]{--bg:#100e22;--soft:#181533;--card:#181533;--text:#ebe9fb;--muted:#a5a1c4;--line:#2e2a55;--brand:#a79dff;--mint:#3ee6b0;--code:#0a0918;--codebar:#1f1b40}
+:root{--bg:#fff;--soft:#f6f6fb;--text:#1c1a33;--muted:#66637f;--line:#e2e1ec;--brand:#4b3fd1;--mint:#0b8a66;--code:#17152e;--codetext:#e8e6ff;--codebar:#221f45}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#100e22;--soft:#181533;--text:#ebe9fb;--muted:#a5a1c4;--line:#2e2a55;--brand:#a79dff;--mint:#3ee6b0;--code:#0a0918;--codebar:#1f1b40}}
+:root[data-theme=dark]{--bg:#100e22;--soft:#181533;--text:#ebe9fb;--muted:#a5a1c4;--line:#2e2a55;--brand:#a79dff;--mint:#3ee6b0;--code:#0a0918;--codebar:#1f1b40}
 *{box-sizing:border-box}
-html{scroll-behavior:smooth;scroll-padding-top:76px}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 "IBM Plex Sans",system-ui,sans-serif}
+code,pre,.mono{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace}
 a{color:var(--brand);text-underline-offset:3px}
-code,pre,.mono{font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
-p code,li code,td code{background:var(--soft);border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:.85em}
-.wrap{max-width:1140px;margin:0 auto;padding:0 20px}
-.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
-.top .wrap{display:flex;align-items:center;gap:20px;height:60px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.15rem;color:var(--text);text-decoration:none}
+button{font:inherit;cursor:pointer;color:inherit}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+.strip{height:4px;background:linear-gradient(90deg,var(--brand),var(--mint))}
+.top{border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:18px;height:62px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.2rem;color:var(--text);text-decoration:none}
 .brand b{color:var(--mint)}
-.top nav{margin-left:auto;display:flex;gap:18px;align-items:center}
-.top nav a{color:var(--muted);text-decoration:none;font-size:.9rem;font-weight:500}
-.top nav a:hover{color:var(--brand)}
-button{font:inherit;cursor:pointer}
-#theme{background:var(--soft);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:4px 10px;font-size:.85rem}
-.hero{background:var(--soft);border-bottom:1px solid var(--line);padding:64px 0 56px}
-.hero .wrap{display:grid;grid-template-columns:1.15fr 1fr;gap:40px;align-items:center}
-.hero>.wrap>*,.layout>*{min-width:0}
-.tag{display:inline-block;font-size:.78rem;color:var(--mint);border:1px solid currentColor;border-radius:99px;padding:2px 12px}
-h1{font-size:clamp(2rem,4.6vw,3.2rem);line-height:1.12;letter-spacing:-.03em;margin:18px 0 14px}
-h1 em{font-style:normal;color:var(--brand)}
-.lead{color:var(--muted);font-size:1.1rem;margin:0 0 24px}
-.btn{display:inline-block;border-radius:8px;padding:10px 18px;font-weight:600;text-decoration:none;border:1px solid var(--brand);margin:0 8px 8px 0}
-.btn.main{background:var(--brand);color:var(--bg)}
-.code{background:var(--code);color:var(--codetext);border-radius:10px;overflow:hidden;margin:14px 0;border:1px solid var(--line)}
-.bar{display:flex;justify-content:space-between;align-items:center;background:var(--codebar);padding:6px 14px;font-size:.78rem;color:#b9b4e6}
-.copy{background:none;border:1px solid #5b5599;color:#dcd9ff;border-radius:5px;font-size:.75rem;padding:1px 9px}
-pre{margin:0;padding:14px;overflow-x:auto;font-size:.85rem;line-height:1.7}
-.c{color:#8f89c2}.g{color:#3ee6b0}.y{color:#ffd479}
-.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:18px 0}
-.card{background:var(--card);border:1px solid var(--line);border-top:3px solid var(--brand);border-radius:10px;padding:16px}
-.card h3{margin:0 0 6px;font-size:1rem}
-.card p{margin:0;color:var(--muted);font-size:.9rem;line-height:1.55}
-.card .n{color:var(--mint);font-size:.78rem}
-.layout{display:grid;grid-template-columns:200px 1fr;gap:48px;padding-top:36px;padding-bottom:64px}
-aside{position:sticky;top:84px;align-self:start;font-size:.9rem}
-aside strong{display:block;font-size:.72rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:8px}
-aside a{display:block;color:var(--muted);text-decoration:none;border-left:2px solid var(--line);padding:4px 12px}
-aside a:hover,aside a.on{color:var(--brand);border-color:var(--brand)}
-section{margin-bottom:52px}
-h2{font-size:1.5rem;letter-spacing:-.015em;margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.top nav{margin-left:auto;display:flex;gap:18px;align-items:center;font-size:.92rem}
+.top nav a{color:var(--muted);text-decoration:none}
+#theme{background:var(--soft);border:1px solid var(--line);border-radius:4px;padding:3px 12px;font-size:.85rem}
+.title{padding-top:28px}
+h1{font-size:2rem;margin:0;line-height:1.2}
+.badge{font-size:.75rem;border:1px solid var(--mint);color:var(--mint);border-radius:3px;padding:1px 8px;vertical-align:middle;margin-left:10px;font-weight:600}
+.meta{color:var(--muted);margin:6px 0 0;font-size:.95rem}
+.tabs{display:flex;margin-top:22px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{flex:1 0 auto;background:none;border:0;border-bottom:4px solid transparent;padding:10px 18px;color:var(--muted);font-weight:600}
+.tabs button[aria-selected=true]{color:var(--text);border-color:var(--brand);background:var(--soft)}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:44px;padding-top:28px;padding-bottom:64px}
+.layout>*{min-width:0}
+[role=tabpanel][hidden]{display:none}
+section{margin-bottom:40px}
+h2{font-size:1.4rem;margin:0 0 14px;padding-bottom:8px;border-bottom:1px solid var(--line)}
 h2 a{color:inherit;text-decoration:none}
 h2 a:hover::after{content:" #";color:var(--brand)}
-.note{background:var(--soft);border:1px solid var(--line);border-left:4px solid var(--mint);border-radius:8px;padding:12px 16px;margin:16px 0}
+p code,li code,td code{background:var(--soft);border-radius:3px;padding:1px 6px;font-size:.85em}
+.code{background:var(--code);color:var(--codetext);border-radius:6px;overflow:hidden;margin:14px 0}
+.bar{display:flex;justify-content:space-between;background:var(--codebar);padding:5px 14px;font-size:.76rem;color:#b9b4e6}
+.bar .copy{color:#dcd9ff;border-color:#5b5599}
+.copy{background:none;border:1px solid var(--line);border-radius:4px;font-size:.75rem;padding:0 10px}
+pre{margin:0;padding:14px;overflow-x:auto;font-size:.85rem;line-height:1.7}
+.c{color:#8f89c2}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}
+.card{border:1px solid var(--line);border-radius:6px;padding:14px}
+.card h3{margin:0 0 4px;font-size:1rem}
+.card p{margin:0;font-size:.88rem;color:var(--muted);line-height:1.5}
+.card .n{font-size:.74rem;color:var(--mint)}
+.note{border-left:4px solid var(--mint);background:var(--soft);padding:12px 16px;border-radius:0 6px 6px 0}
 .scroll{overflow-x:auto}
-table{border-collapse:collapse;width:100%;min-width:440px;font-size:.93rem}
-th,td{border:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
-th{background:var(--soft);font-size:.82rem}
-footer{background:#17152e;color:#b9b6d8;padding:36px 0;font-size:.9rem;border-top:3px solid #3ee6b0}
-footer a{color:#e8e6ff}
-footer .wrap{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between}
-@media(max-width:860px){
-.hero .wrap,.layout{grid-template-columns:minmax(0,1fr)}
-.cards{grid-template-columns:repeat(2,1fr)}
-aside{position:static;display:flex;flex-wrap:wrap;gap:6px}
-aside strong{width:100%;margin:0}
-aside a{border:1px solid var(--line);border-radius:99px;font-size:.82rem}
-}
-@media(max-width:560px){.cards{grid-template-columns:1fr}.top nav a{display:none}.hero{padding:36px 0}}
+table{border-collapse:collapse;width:100%;min-width:420px;font-size:.92rem}
+th,td{border:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--soft)}
+aside h3{font-size:.95rem;color:var(--muted);margin:0 0 4px}
+aside .block{border-bottom:1px solid var(--line);padding:0 0 14px;margin-bottom:16px;overflow-wrap:anywhere}
+aside .block b,aside .block>a{font-size:1.02rem;font-weight:600}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.install{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);background:var(--soft);border-radius:4px;padding:10px 12px;font-size:.9rem}
+.run{display:block;text-align:center;background:var(--brand);color:var(--bg);border-radius:4px;padding:10px;font-weight:600;text-decoration:none;margin-top:4px}
+footer{border-top:1px solid var(--line);padding:24px 0;color:var(--muted);font-size:.9rem}
+@media(max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}aside{order:-1}.cards{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:560px){.cards{grid-template-columns:1fr}.top nav a{display:none}}
 </style>
 </head>
 <body>
+<div class="strip"></div>
 <header class="top"><div class="wrap">
   <a class="brand" href="#"><svg width="30" height="30" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" aria-hidden="true">
   <rect width="48" height="48" rx="11" fill="#1b1740"/>
   <path d="M37 24a13 13 0 1 1-4.2-9.6" fill="none" stroke="#3ee6b0" stroke-width="4" stroke-linecap="round"/>
   <path d="M34.5 7.5v8h-8" fill="none" stroke="#3ee6b0" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
   <g fill="#fff"><circle cx="18.5" cy="27" r="2.8"/><circle cx="24" cy="20.5" r="2.8"/><circle cx="29.500" cy="27" r="2.800"/></g>
-</svg>
-<span>crew<b>loop</b></span></a>
+</svg><span>crew<b>loop</b></span></a>
   <nav>
     <a href="#start">Docs</a>
     <a href="https://www.npmjs.com/package/crewloop">npm</a>
@@ -88,40 +86,31 @@ aside a{border:1px solid var(--line);border-radius:99px;font-size:.82rem}
     <button type="button" id="theme" aria-label="Switch colour theme">Theme</button>
   </nav>
 </div></header>
-<div class="hero"><div class="wrap">
-  <div>
-    <span class="tag mono">v0.1.0 &middot; MIT &middot; early release</span>
-    <h1>Agents that check <em>their own work</em></h1>
-    <p class="lead">A crew for Claude Code. Workers build, a tester tries to break it, an evaluator scores it, and failures go back until the work passes. It runs inside your own chat, with no API key.</p>
-    <a class="btn main" href="#start">Get started</a><a class="btn" href="https://github.com/iamrishit8/crewloop">View source</a>
-  </div>
-  <div class="code"><div class="bar"><span>example run</span><span>zsh</span></div><pre><code><span class="c">$</span> npx crewloop init
-<span class="g">&#10003;</span> Installed. Restart Claude Code.
-
-<span class="c">&gt;</span> /crewloop add applyTax(price, rate)
-<span class="c">tier</span>   full
-<span class="g">&#10003;</span> build   <span class="g">&#10003;</span> gate
-<span class="g">&#10003;</span> test    <span class="g">&#10003;</span> evaluate
-<span class="y">score</span>  95.9   <span class="y">retries</span> 0</code></pre></div>
-</div></div>
+<div class="wrap title">
+  <h1 class="mono">crewloop <span class="badge">early release</span></h1>
+  <p class="meta">0.1.0 &bull; Public &bull; MIT license</p>
+  <div class="tabs" role="tablist"><button type="button" role="tab" id="tab-readme" aria-controls="readme" aria-selected="true">Readme</button><button type="button" role="tab" id="tab-deps" aria-controls="deps" aria-selected="false">2 Dependencies</button><button type="button" role="tab" id="tab-versions" aria-controls="versions" aria-selected="false">1 Version</button></div>
+</div>
 <div class="wrap layout">
-  <aside><strong>In this page</strong><a href="#start">Quick start</a><a href="#loop">The loop</a><a href="#tiers">Task tiers</a><a href="#enforced">Enforcement</a><a href="#models">Models</a><a href="#memory">Memory</a><a href="#commands">Commands</a><a href="#files">Installed files</a><a href="#remove">Removing it</a><a href="#limits">Limits</a></aside>
-  <main><section id="start"><h2><a href="#start">Quick start</a></h2><p>You need Node 22.12+ and Claude Code 2.1.292 or later. In your project folder:</p><div class="code"><div class="bar"><span>terminal</span><button type="button" class="copy">Copy</button></div><pre><code>npx crewloop init</code></pre></div><p>Answer a few questions, <strong>restart Claude Code</strong>, then give it a task:</p><div class="code"><div class="bar"><span>claude code</span><button type="button" class="copy">Copy</button></div><pre><code>/crewloop Add rate limiting to the login endpoint</code></pre></div><p>Existing files are merged, not replaced. Add <code>--dry-run</code> to preview.</p></section><section id="loop"><h2><a href="#loop">The loop</a></h2><div class="cards"><div class="card"><span class="n mono">step 1</span><h3>Plan</h3><p>Your session picks a tier and writes testable acceptance criteria.</p></div><div class="card"><span class="n mono">step 2</span><h3>Build</h3><p>Up to 5 workers, each owning different files.</p></div><div class="card"><span class="n mono">step 3</span><h3>Gate</h3><p>Your type-check, lint and tests, run by a script.</p></div><div class="card"><span class="n mono">step 4</span><h3>Test</h3><p>A tester adds tests and hunts for bugs.</p></div><div class="card"><span class="n mono">step 5</span><h3>Evaluate</h3><p>A read-only agent scores the change.</p></div><div class="card"><span class="n mono">step 6</span><h3>Finish</h3><p>A final check, then the run is complete.</p></div></div><p>Any failure goes back to a worker with <strong>only the failed items</strong>. The last retry uses a stronger model. After 3 retries, you take over.</p></section><section id="tiers"><h2><a href="#tiers">Task tiers</a></h2><p>The crew fits the task, so a typo does not wake five agents.</p><div class="scroll"><table><thead><tr><th>Tier</th><th>For</th><th>What runs</th></tr></thead><tbody><tr><td><code>trivial</code></td><td>Typo, copy change</td><td>Your session and the gate</td></tr><tr><td><code>small</code></td><td>Contained bug fix</td><td>1 worker, gate, tester</td></tr><tr><td><code>full</code></td><td>Feature or risky change</td><td>Workers, gate, tester, evaluator</td></tr></tbody></table></div></section><section id="enforced"><h2><a href="#enforced">Enforcement</a></h2><p>Instructions can be skipped, so hooks and scripts hold the line:</p><ul><li>Testing can't start before the gate passes, or evaluation before testing.</li><li>Code calculates the score. 80 passes by default, and a critical issue always fails.</li><li>Edit code after a stage passed, and it runs again (Git projects).</li><li>A run isn't complete until every stage for its tier has passed.</li></ul></section><section id="models"><h2><a href="#models">Models</a></h2><div class="scroll"><table><thead><tr><th>Role</th><th>Balanced</th><th>Economy</th><th>Quality</th></tr></thead><tbody><tr><td>Worker</td><td>Sonnet</td><td>Sonnet</td><td>Opus</td></tr><tr><td>Tester</td><td>Sonnet</td><td>Haiku</td><td>Sonnet</td></tr><tr><td>Evaluator</td><td>Opus</td><td>Sonnet</td><td>Opus</td></tr><tr><td>Last retry</td><td>Opus</td><td>Opus</td><td>Opus</td></tr></tbody></table></div><p>The orchestrator is your session's own model. Scripts do the mechanical work, and agents pass file paths instead of pasting files.</p></section><section id="memory"><h2><a href="#memory">Memory</a></h2><p><code>decisions.md</code> records why. <code>learning.md</code> keeps lessons from fixes that passed. Repeats are merged, it holds 40, and each agent gets at most five that match its task.</p><div class="code"><div class="bar"><span>learning.md</span><button type="button" class="copy">Copy</button></div><pre><code><span class="c"># Lessons</span>
+  <main>
+    <div role="tabpanel" id="readme" aria-labelledby="tab-readme"><p>A self-checking agent crew for Claude Code. Workers build, a tester tries to break it, an evaluator scores it, and failures go back until the work passes. It runs inside your own chat, with no API key.</p><section id="start"><h2><a href="#start">Quick start</a></h2><p>You need Node 22.12+ and Claude Code 2.1.292 or later. In your project folder:</p><div class="code"><div class="bar"><span>terminal</span><button type="button" class="copy">Copy</button></div><pre><code>npx crewloop init</code></pre></div><p>Answer a few questions, <strong>restart Claude Code</strong>, then give it a task:</p><div class="code"><div class="bar"><span>claude code</span><button type="button" class="copy">Copy</button></div><pre><code>/crewloop Add rate limiting to the login endpoint</code></pre></div><p>Existing files are merged, not replaced. Add <code>--dry-run</code> to preview.</p></section><section id="loop"><h2><a href="#loop">The loop</a></h2><div class="cards"><div class="card"><span class="n mono">step 1</span><h3>Plan</h3><p>Your session picks a tier and writes testable acceptance criteria.</p></div><div class="card"><span class="n mono">step 2</span><h3>Build</h3><p>Up to 5 workers, each owning different files.</p></div><div class="card"><span class="n mono">step 3</span><h3>Gate</h3><p>Your type-check, lint and tests, run by a script.</p></div><div class="card"><span class="n mono">step 4</span><h3>Test</h3><p>A tester adds tests and hunts for bugs.</p></div><div class="card"><span class="n mono">step 5</span><h3>Evaluate</h3><p>A read-only agent scores the change.</p></div><div class="card"><span class="n mono">step 6</span><h3>Finish</h3><p>A final check, then the run is complete.</p></div></div><p>Any failure goes back to a worker with <strong>only the failed items</strong>. The last retry uses a stronger model. After 3 retries, you take over.</p></section><section id="tiers"><h2><a href="#tiers">Task tiers</a></h2><p>The crew fits the task, so a typo does not wake five agents.</p><div class="scroll"><table><thead><tr><th>Tier</th><th>For</th><th>What runs</th></tr></thead><tbody><tr><td><code>trivial</code></td><td>Typo, copy change</td><td>Your session and the gate</td></tr><tr><td><code>small</code></td><td>Contained bug fix</td><td>1 worker, gate, tester</td></tr><tr><td><code>full</code></td><td>Feature or risky change</td><td>Workers, gate, tester, evaluator</td></tr></tbody></table></div></section><section id="enforced"><h2><a href="#enforced">Enforcement</a></h2><p>Instructions can be skipped, so hooks and scripts hold the line:</p><ul><li>Testing can't start before the gate passes, or evaluation before testing.</li><li>Code calculates the score. 80 passes by default, and a critical issue always fails.</li><li>Edit code after a stage passed, and it runs again (Git projects).</li><li>A run isn't complete until every stage for its tier has passed.</li></ul></section><section id="models"><h2><a href="#models">Models</a></h2><div class="scroll"><table><thead><tr><th>Role</th><th>Balanced</th><th>Economy</th><th>Quality</th></tr></thead><tbody><tr><td>Worker</td><td>Sonnet</td><td>Sonnet</td><td>Opus</td></tr><tr><td>Tester</td><td>Sonnet</td><td>Haiku</td><td>Sonnet</td></tr><tr><td>Evaluator</td><td>Opus</td><td>Sonnet</td><td>Opus</td></tr><tr><td>Last retry</td><td>Opus</td><td>Opus</td><td>Opus</td></tr></tbody></table></div><p>The orchestrator is your session's own model. Scripts do the mechanical work, and agents pass file paths instead of pasting files.</p></section><section id="memory"><h2><a href="#memory">Memory</a></h2><p><code>decisions.md</code> records why. <code>learning.md</code> keeps lessons from fixes that passed. Repeats are merged, it holds 40, and each agent gets at most five that match its task.</p><div class="code"><div class="bar"><span>learning.md</span><button type="button" class="copy">Copy</button></div><pre><code><span class="c"># Lessons</span>
 
 - [money rounding] Use exact integer arithmetic and test fractional percents.</code></pre></div></section><section id="commands"><h2><a href="#commands">Commands</a></h2><div class="scroll"><table><thead><tr><th>Command</th><th>Does</th></tr></thead><tbody><tr><td><code>npx crewloop init</code></td><td>Set up or reconfigure</td></tr><tr><td><code>npx crewloop init --yes</code></td><td>Accept the defaults</td></tr><tr><td><code>npx crewloop init --dry-run</code></td><td>Show changes, write nothing</td></tr><tr><td><code>npx crewloop init --force</code></td><td>Replace files you edited, keeping a backup</td></tr><tr><td><code>/crewloop &lt;task&gt;</code></td><td>Run a task in Claude Code</td></tr></tbody></table></div></section><section id="files"><h2><a href="#files">Installed files</a></h2><div class="code"><div class="bar"><span>your project</span><button type="button" class="copy">Copy</button></div><pre><code>CLAUDE.md                  <span class="c"># a short marked section</span>
 decisions.md, learning.md  <span class="c"># created if missing</span>
 .claude/settings.json      <span class="c"># hooks, merged with yours</span>
 .claude/agents/crewloop-*  <span class="c"># the crew</span>
 .claude/skills/crewloop/   <span class="c"># how to run a task</span>
-.crewloop/                 <span class="c"># config and scripts</span></code></pre></div><p>If your linter or formatter checks <code>.crewloop/</code>, add it to the ignore list.</p></section><section id="remove"><h2><a href="#remove">Removing it</a></h2><p>There is no uninstall command yet. Delete <code>.crewloop/</code>, <code>.claude/skills/crewloop/</code> and <code>.claude/agents/crewloop-*</code>. Then remove the Crewloop section from <code>CLAUDE.md</code>, and the hooks mentioning <code>.crewloop</code> from <code>.claude/settings.json</code>.</p></section><section id="limits"><h2><a href="#limits">Limits</a></h2><div class="note"><strong>Early release.</strong><ul><li>Tried on small tasks on macOS only.</li><li>Token cost is <strong>not yet benchmarked</strong>. Several agents can cost more than one session.</li><li>It guards against skipped steps, not against a model that deliberately cancels a run. A stalled run pauses, so you are never stuck.</li></ul></div></section></main>
+.crewloop/                 <span class="c"># config and scripts</span></code></pre></div><p>If your linter or formatter checks <code>.crewloop/</code>, add it to the ignore list.</p></section><section id="remove"><h2><a href="#remove">Removing it</a></h2><p>There is no uninstall command yet. Delete <code>.crewloop/</code>, <code>.claude/skills/crewloop/</code> and <code>.claude/agents/crewloop-*</code>. Then remove the Crewloop section from <code>CLAUDE.md</code>, and the hooks mentioning <code>.crewloop</code> from <code>.claude/settings.json</code>.</p></section><section id="limits"><h2><a href="#limits">Limits</a></h2><div class="note"><strong>Early release.</strong><ul><li>Tried on small tasks on macOS only.</li><li>Token cost is <strong>not yet benchmarked</strong>. Several agents can cost more than one session.</li><li>It guards against skipped steps, not against a model that deliberately cancels a run. A stalled run pauses, so you are never stuck.</li></ul></div></section></div>
+    <div role="tabpanel" id="deps" aria-labelledby="tab-deps" hidden><h2>Dependencies (2)</h2><p>Used by the installer only. The scripts installed in your project need nothing but Node.</p><p><a href="https://www.npmjs.com/package/@clack/prompts">@clack/prompts</a> &middot; <a href="https://www.npmjs.com/package/commander">commander</a></p></div>
+    <div role="tabpanel" id="versions" aria-labelledby="tab-versions" hidden><h2>Version history</h2><div class="scroll"><table><tr><th>Version</th><th>Published</th><th>Tag</th></tr><tr><td><code>0.1.0</code></td><td>29 December 2026</td><td>latest</td></tr></table></div></div>
+  </main>
+  <aside><div class="block"><h3>Install</h3><div class="install"><code>npx crewloop init</code><button type="button" class="copy" data-copy="npx crewloop init">Copy</button></div></div><div class="block"><h3>Repository</h3><a href="https://github.com/iamrishit8/crewloop">github.com/iamrishit8/crewloop</a></div><div class="block"><h3>Homepage</h3><a href="https://iamrishit8.github.io/crewloop/">iamrishit8.github.io/crewloop</a></div><div id="downloads" hidden><div class="block"><h3>Weekly downloads</h3><b></b></div></div><div class="pair"><div class="block"><h3>Version</h3><b>0.1.0</b></div><div class="block"><h3>License</h3><b>MIT</b></div></div><div class="pair"><div class="block"><h3>Unpacked size</h3><b id="size">64.0 kB</b></div><div class="block"><h3>Total files</h3><b id="files">18</b></div></div><div class="block"><h3>Requires</h3><b>Node 22.12+</b><br><b>Claude Code 2.1.292+</b></div><a class="run" href="https://www.npmjs.com/package/crewloop">View on npm</a></aside>
 </div>
-<footer><div class="wrap">
-  <span class="mono">crewloop &middot; MIT license</span>
-  <span><a href="https://github.com/iamrishit8/crewloop">GitHub</a> &middot; <a href="https://www.npmjs.com/package/crewloop">npm</a> &middot; <a href="https://github.com/iamrishit8/crewloop/blob/main/architecture.md">Architecture</a></span>
-</div></footer>
+<footer><div class="wrap">crewloop &middot; MIT license &middot; <a href="https://github.com/iamrishit8/crewloop/blob/main/architecture.md">Architecture</a></div></footer>
 <script>
 const root = document.documentElement;
-const stored = (() => { try { return localStorage.getItem('theme'); } catch { return null; } })();
+let stored = null;
+try { stored = localStorage.getItem('theme'); } catch {}
 const asked = new URLSearchParams(location.search).get('theme') || stored;
 if (asked) root.dataset.theme = asked;
 document.getElementById('theme').onclick = () => {
@@ -129,21 +118,32 @@ document.getElementById('theme').onclick = () => {
   root.dataset.theme = dark ? 'light' : 'dark';
   try { localStorage.setItem('theme', root.dataset.theme); } catch {}
 };
+const tabs = [...document.querySelectorAll('[role=tab]')];
+const show = (id) => {
+  for (const tab of tabs) {
+    const on = tab.getAttribute('aria-controls') === id;
+    tab.setAttribute('aria-selected', on);
+    document.getElementById(tab.getAttribute('aria-controls')).hidden = !on;
+  }
+};
+for (const tab of tabs) tab.onclick = () => show(tab.getAttribute('aria-controls'));
+document.querySelector('a[href="#start"]').onclick = () => show('readme');
 for (const button of document.querySelectorAll('.copy')) {
   button.onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(button.closest('.code').querySelector('code').textContent);
-      button.textContent = 'Copied';
-    } catch { button.textContent = 'Select to copy'; }
+    const text = button.dataset.copy || button.closest('.code').querySelector('code').textContent;
+    try { await navigator.clipboard.writeText(text); button.textContent = 'Copied'; }
+    catch { button.textContent = 'Select to copy'; }
     setTimeout(() => (button.textContent = 'Copy'), 1500);
   };
 }
-const links = [...document.querySelectorAll('aside a')];
-const seen = new IntersectionObserver((entries) => {
-  for (const entry of entries) if (entry.isIntersecting)
-    for (const link of links) link.classList.toggle('on', link.hash === '#' + entry.target.id);
-}, { rootMargin: '-20% 0px -70% 0px' });
-document.querySelectorAll('section').forEach((s) => seen.observe(s));
+fetch('https://api.npmjs.org/downloads/point/last-week/crewloop')
+  .then((r) => (r.ok ? r.json() : Promise.reject()))
+  .then((d) => {
+    const box = document.getElementById('downloads');
+    box.querySelector('b').textContent = d.downloads.toLocaleString();
+    box.hidden = false;
+  })
+  .catch(() => {});
 </script>
 </body>
 </html>
