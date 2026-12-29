@@ -83,6 +83,6 @@ export async function ask(current: Config): Promise<Config> {
   };
 }
 
-export async function confirmWrite(): Promise<boolean> {
-  return answer(await p.confirm({ message: 'Write these changes?' }));
+export async function confirmWrite(message = 'Write these changes?'): Promise<boolean> {
+  return answer(await p.confirm({ message }));
 }

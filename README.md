@@ -78,12 +78,22 @@ More agents can still cost more than one session, especially on small tasks.
 | `npx crewloop init --force` | Replace files you edited, keeping a backup |
 | `/crewloop <task>` | Run a task in Claude Code |
 
+Arriving in the next release:
+
+| Command | Does |
+|---|---|
+| `npx crewloop update` | Reapply your saved settings with the version you run. `--dry-run` previews; `--force` replaces edited files, keeping a backup |
+| `npx crewloop doctor` | Report a broken or outdated setup, without changing anything |
+| `npx crewloop config` | Change settings by answering the questions again |
+| `npx crewloop config <key> <value>` | Set one value, such as `workers 2` or `models.worker.model opus` |
+| `npx crewloop uninstall` | Remove what Crewloop added. It asks first; `--yes` skips, `--dry-run` previews, `--force` also removes edited files after a backup |
+
 ## What gets installed
 
 ```
 CLAUDE.md                    a short marked section; your content is kept
 decisions.md, learning.md    created if missing
-.claude/settings.json        hooks, merged with yours
+.claude/settings.json        hooks, merged with yours (indentation kept, one-line entries expanded)
 .claude/agents/crewloop-*    worker, tester, evaluator, optional scout
 .claude/skills/crewloop/     how to run a task
 .crewloop/                   config and scripts
@@ -93,7 +103,9 @@ Your edited files are never overwritten without `--force`. If your linter or for
 
 ## Removing it
 
-There is no uninstall command yet. Delete `.crewloop/`, `.claude/skills/crewloop/` and `.claude/agents/crewloop-*`, then remove the Crewloop section from `CLAUDE.md` and the hooks that mention `.crewloop` from `.claude/settings.json`.
+From the next release, `npx crewloop uninstall` removes unchanged installed files, its hooks and its `CLAUDE.md` section. Your other settings, edited files and notes stay.
+
+In 0.1.0 there is no uninstall command. Delete `.crewloop/`, `.claude/skills/crewloop/` and `.claude/agents/crewloop-*`, then remove the Crewloop section from `CLAUDE.md` and the hooks that mention `.crewloop` from `.claude/settings.json`.
 
 ## Development
 

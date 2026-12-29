@@ -12,6 +12,13 @@ Both flows work as described. Choosing the tier, writing the contract and the fi
 
 Running `init` again uses the saved config as its defaults. Files you edited are kept unless you pass `--force`, which backs them up first. Turning off an optional agent removes its file if you haven't edited it.
 
+## Changing and removing
+
+- `update` reapplies the saved config without questions. Edited files are kept unless you pass `--force`; `--dry-run` previews.
+- `config` asks the questions again from the saved values, and `config <key> <value>` sets one value without a terminal. Changing `profile` resets the models. Both regenerate the installed files.
+- `doctor` writes nothing. It exits 1 when the workflow is broken (missing files, hooks or `CLAUDE.md` section, invalid config or settings), and only warns about outdated files or linters that check `.crewloop/`.
+- `uninstall` lists what it will do and asks first. It removes unchanged installed files, its hooks, its section, run state, config and manifest, then empty folders. Edited files and notes stay (`--force` removes edited installed files after a backup, but never your notes). Backups stay. If `settings.json` is not valid JSON, or a path leads outside the project, nothing is removed.
+
 ## Running a task
 
 ```mermaid

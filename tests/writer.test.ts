@@ -107,6 +107,25 @@ test('merges hooks beside existing settings, without duplicating them', () => {
   expect(merged.hooks.Stop[0]).toEqual(mine.hooks.Stop[0]);
 });
 
+test.each([
+  ['a group after ours', [{ hooks: [{ args: ['x/.crewloop/runtime/hook.js'] }] }, { hooks: [{ command: 'mine' }] }]],
+  ['a hook in our group', [{ hooks: [{ args: ['x/.crewloop/runtime/hook.js'] }, { command: 'mine' }] }]],
+])('treats current hooks as unchanged when the user adds %s', (_, Stop) => {
+  const text = JSON.stringify({ hooks: { Stop } });
+  const root = project({ '.claude/settings.json': text });
+  expect(install(root, [hooks])).toEqual(['unchanged']);
+  expect(read(root, '.claude/settings.json')).toBe(text);
+});
+
+test('replaces outdated hooks and keeps a user hook added after them', () => {
+  const mine = { hooks: [{ command: 'mine' }] };
+  const old = { hooks: [{ args: ['old/.crewloop/runtime/hook.js'] }] };
+  const root = project({ '.claude/settings.json': JSON.stringify({ hooks: { Stop: [old, mine] } }) });
+  expect(install(root, [hooks])).toEqual(['update']);
+  const { Stop } = JSON.parse(read(root, '.claude/settings.json')).hooks;
+  expect(Stop).toEqual([mine, ...JSON.parse(hooks.content).Stop]);
+});
+
 test('leaves an unreadable settings file alone and says so', () => {
   const root = project({ '.claude/settings.json': '{ // comment' });
   const [change] = planChanges(root, [hooks]);

@@ -160,10 +160,10 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 
 ## Phase 6: Safe lifecycle
 
-- [ ] `crewloop update` that keeps user edits
-- [ ] `crewloop doctor` that finds broken or outdated setups, including linters or formatters that check `.crewloop/`
-- [ ] `crewloop config` to change agents and models
-- [ ] `crewloop uninstall` that removes only what we added
+- [x] `crewloop update` that keeps user edits
+- [x] `crewloop doctor` that finds broken or outdated setups, including linters or formatters that check `.crewloop/`
+- [x] `crewloop config` to change agents and models
+- [x] `crewloop uninstall` that removes only what we added
 
 **Exit:** install, edit, update and uninstall leave the user's own content intact.
 

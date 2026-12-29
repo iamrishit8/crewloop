@@ -1,5 +1,9 @@
 import { Command } from 'commander';
+import { configure } from './configure.js';
+import { doctor } from './doctor.js';
 import { init, type InitOptions } from './init.js';
+import { uninstall, type UninstallOptions } from './uninstall.js';
+import { update, type UpdateOptions } from './update.js';
 import { readVersion } from './version.js';
 
 export function createProgram(): Command {
@@ -19,6 +23,33 @@ export function createProgram(): Command {
     .option('--dry-run', 'show what would change, and write nothing')
     .option('--force', 'replace files you have edited, keeping a backup')
     .action((options: InitOptions) => init(process.cwd(), options));
+
+  program
+    .command('update')
+    .description('reapply the saved config with the installed version')
+    .option('--dry-run', 'show what would change, and write nothing')
+    .option('--force', 'replace files you have edited, keeping a backup')
+    .action((options: UpdateOptions) => update(process.cwd(), options));
+
+  program
+    .command('doctor')
+    .description('check the setup for problems, without changing anything')
+    .action(() => doctor(process.cwd()));
+
+  program
+    .command('config')
+    .description('change the settings, by questions or one value at a time')
+    .argument('[key]', 'such as workers, profile, commands.test or models.worker.model')
+    .argument('[value]', 'the new value')
+    .action((key?: string, value?: string) => configure(process.cwd(), key, value));
+
+  program
+    .command('uninstall')
+    .description('remove what Crewloop added to the current project')
+    .option('-y, --yes', 'remove without asking')
+    .option('--dry-run', 'show what would be removed, and remove nothing')
+    .option('--force', 'also remove files you have edited, keeping a backup')
+    .action((options: UninstallOptions) => uninstall(process.cwd(), options));
 
   return program;
 }

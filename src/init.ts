@@ -53,7 +53,7 @@ export async function init(root: string, options: InitOptions): Promise<void> {
   }
 }
 
-function report(changes: Change[], pending: Change[]): void {
+export function report(changes: Change[], pending: Change[]): void {
   if (pending.length > 0) {
     const lines = pending.map((c) => `${c.action.padEnd(7)} ${c.path}${c.backup ? ' (backup kept)' : ''}`);
     p.note(lines.join('\n'), 'Changes');
@@ -61,6 +61,6 @@ function report(changes: Change[], pending: Change[]): void {
   const kept = changes.filter((c) => c.action === 'keep');
   if (kept.length > 0) {
     const lines = kept.map((c) => `${c.path}: ${c.reason}`);
-    p.log.warn(`Left as they are:\n${lines.join('\n')}\nUse --force to replace edited files (a backup is kept).`);
+    p.log.warn(`Left as they are:\n${lines.join('\n')}\nRunning crewloop update --force replaces edited files (a backup is kept).`);
   }
 }

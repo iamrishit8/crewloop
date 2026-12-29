@@ -1,6 +1,6 @@
 # Architecture
 
-The installer, the enforced loop and project memory exist. Token statistics and the update and uninstall commands don't yet.
+The installer, its update, check and removal commands, the enforced loop and project memory exist. Token statistics don't yet.
 
 ## Overview
 
@@ -22,11 +22,15 @@ npx crewloop init
 |---|---|---|
 | Commands | `src/cli.ts`, `src/bin.ts` | Parse input and report errors |
 | Init | `src/init.ts` | Run detect, ask, plan, confirm, write |
+| Update | `src/update.ts` | Reapply the saved config |
+| Config command | `src/configure.ts` | Change settings, then regenerate |
+| Doctor | `src/doctor.ts` | Report faults without writing |
+| Uninstall | `src/uninstall.ts` | Remove what was added, after confirming |
 | Detector | `src/detect.ts` | Find the stack and its check commands |
 | Config | `src/config.ts` | Defaults, model profiles, validation |
 | Wizard | `src/wizard.ts` | Turn answers into a config |
 | Templates | `src/templates.ts` | All installed text and Claude Code formats |
-| Writer | `src/writer.ts` | Plan, merge, write and track files |
+| Writer | `src/writer.ts` | Plan, merge, remove, write and track files |
 
 ## Installed workflow
 

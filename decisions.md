@@ -96,3 +96,6 @@ Not checked: interactive sessions, real sessions on Windows or Linux, the `effor
 
 ## 028: Commit the installed copy in this repo
 2026-12-29. We use Crewloop as a user would, so `.claude/` and `.crewloop/` are committed. Refresh them with `init` after changing templates or runtime code.
+
+## 029: Uninstall removes only what it can recognise
+2026-12-30. A file is removed if it matches the manifest or what this version installs; anything else is kept and listed. Invalid `settings.json` stops the whole uninstall, so hooks never point at deleted scripts.
