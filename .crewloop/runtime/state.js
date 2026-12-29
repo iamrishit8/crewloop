@@ -13,6 +13,8 @@ export function loadSettings(root) {
 export function save(root, run) {
     const file = join(runDir(root, run.id), 'state.json');
     mkdirSync(runDir(root, run.id), { recursive: true });
+    if (!isOpen(run))
+        run.ended ??= Date.now();
     writeFileSync(`${file}.tmp`, JSON.stringify(run, null, 2));
     renameSync(`${file}.tmp`, file);
 }

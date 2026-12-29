@@ -43,7 +43,7 @@ test('keeps installed prompts small', () => {
   const all = artifacts({ ...config, scout: true });
   const size = (match: string) =>
     all.filter((a) => a.path.includes(match)).reduce((sum, a) => sum + a.content.length, 0);
-  expect(size('CLAUDE.md')).toBeLessThan(500);
-  expect(size('SKILL.md')).toBeLessThan(3500);
-  expect(size('.claude/agents/')).toBeLessThan(4000);
+  expect(size('CLAUDE.md')).toBeLessThan(400);
+  expect(size('SKILL.md')).toBeLessThan(2600);
+  expect(size('.claude/agents/')).toBeLessThan(3000);
 });

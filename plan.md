@@ -148,11 +148,11 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 
 ## Phase 5: Token measurement and tuning
 
-- [ ] `crewloop stats`: tokens by run, agent and model
+- [x] `crewloop stats`: tokens by run, agent and model
 - [ ] Benchmark of about 10 tasks across all three tiers
 - [ ] Compare one plain session, all agents on one model, and Crewloop's routing
 - [ ] Tune models, effort, prompts and tier rules from the results
-- [ ] CI limit on the size of installed prompts
+- [x] CI limit on the size of installed prompts
 
 **Main metric:** tokens and cost per *accepted* task, so cheap failures don't look efficient.
 

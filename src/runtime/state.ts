@@ -15,6 +15,8 @@ export interface Run {
   status: Status;
   session: string;
   created: number;
+  /** When the run stopped being open, so its token use can be told apart from later chat. */
+  ended?: number;
   retries: number;
   /** Passed stages, each with the working-tree fingerprint it passed on. */
   passed: Partial<Record<Stage, string>>;
@@ -48,6 +50,7 @@ export function loadSettings(root: string): Settings {
 export function save(root: string, run: Run): void {
   const file = join(runDir(root, run.id), 'state.json');
   mkdirSync(runDir(root, run.id), { recursive: true });
+  if (!isOpen(run)) run.ended ??= Date.now();
   writeFileSync(`${file}.tmp`, JSON.stringify(run, null, 2));
   renameSync(`${file}.tmp`, file);
 }

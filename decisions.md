@@ -99,3 +99,6 @@ Not checked: interactive sessions, real sessions on Windows or Linux, the `effor
 
 ## 029: Uninstall removes only what it can recognise
 2026-12-30. A file is removed if it matches the manifest or what this version installs; anything else is kept and listed. Invalid `settings.json` stops the whole uninstall, so hooks never point at deleted scripts.
+
+## 030: Read token use from Claude Code's transcripts
+2026-12-30. They are the only record of tokens per agent. The format is internal to Claude Code, so only the `stats` command reads it, and it skips what it doesn't understand. It reports tokens rather than money, because a built-in price list would go stale.

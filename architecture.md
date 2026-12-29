@@ -1,6 +1,6 @@
 # Architecture
 
-The installer, its update, check and removal commands, the enforced loop and project memory exist. Token statistics don't yet.
+The installer, its update, check and removal commands, the enforced loop and project memory and token statistics exist.
 
 ## Overview
 
@@ -25,6 +25,7 @@ npx crewloop init
 | Update | `src/update.ts` | Reapply the saved config |
 | Config command | `src/configure.ts` | Change settings, then regenerate |
 | Doctor | `src/doctor.ts` | Report faults without writing |
+| Stats | `src/stats.ts` | Total tokens per run from Claude Code's transcripts |
 | Uninstall | `src/uninstall.ts` | Remove what was added, after confirming |
 | Detector | `src/detect.ts` | Find the stack and its check commands |
 | Config | `src/config.ts` | Defaults, model profiles, validation |
@@ -63,4 +64,5 @@ The runtime is written in `src/runtime/`, compiled, and copied into `.crewloop/r
 - `.crewloop/manifest.json` records a hash of what the writer wrote. A file that no longer matches was edited by the user and is left alone.
 - The writer refuses paths that resolve outside the project.
 - Agents never change the Git index.
+- `stats` reads Claude Code's transcripts, whose format is internal and may change. Only the npm package depends on it, never the installed workflow.
 - Project check commands come from the user's config, and the user confirms them during setup.

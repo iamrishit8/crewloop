@@ -19,6 +19,10 @@ Running `init` again uses the saved config as its defaults. Files you edited are
 - `doctor` writes nothing. It exits 1 when the workflow is broken (missing files, hooks or `CLAUDE.md` section, invalid config or settings), and only warns about outdated files or linters that check `.crewloop/`.
 - `uninstall` lists what it will do and asks first. It removes unchanged installed files, its hooks, its section, run state, config and manifest, then empty folders. Edited files and notes stay (`--force` removes edited installed files after a backup, but never your notes). Backups stay. If `settings.json` is not valid JSON, or a path leads outside the project, nothing is removed.
 
+## Measuring
+
+`stats` finds each run's chat transcript and its agents' transcripts by session ID, and counts the model calls made between the run's start and end. It shows tokens only, not prices. Work done before `start` is not counted. Claude Code deletes old transcripts, and runs made on another computer have none.
+
 ## Running a task
 
 ```mermaid

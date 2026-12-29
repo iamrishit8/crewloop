@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { configure } from './configure.js';
 import { doctor } from './doctor.js';
 import { init, type InitOptions } from './init.js';
+import { stats, type StatsOptions } from './stats.js';
 import { uninstall, type UninstallOptions } from './uninstall.js';
 import { update, type UpdateOptions } from './update.js';
 import { readVersion } from './version.js';
@@ -35,6 +36,14 @@ export function createProgram(): Command {
     .command('doctor')
     .description('check the setup for problems, without changing anything')
     .action(() => doctor(process.cwd()));
+
+  program
+    .command('stats')
+    .description('show the tokens each run used, by agent and model')
+    .option('-n, --last <runs>', 'how many recent runs to show', '5')
+    .option('--all', 'show every run')
+    .option('--json', 'print the figures as JSON')
+    .action((options: StatsOptions) => stats(process.cwd(), options));
 
   program
     .command('config')
