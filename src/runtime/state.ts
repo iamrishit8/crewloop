@@ -27,6 +27,8 @@ export interface Run {
   stalls: number;
   /** Rejected reports per agent ID. */
   rejected: Record<string, number>;
+  /** Lessons from fixes, saved to learning.md only if the run finishes. */
+  lessons?: string[];
 }
 
 export interface Settings {

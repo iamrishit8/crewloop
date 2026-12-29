@@ -2,6 +2,7 @@
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fingerprint, runGate, writeDiff } from './checks.js';
+import { addDecision, addLesson } from './memory.js';
 import { fail, missing, nextStep } from './rules.js';
 import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, save, type Run, type Tier } from './state.js';
 
@@ -90,12 +91,35 @@ function finish(): void {
   run = update(run, (fresh) => void (fresh.status = 'done'));
   const score = run.score === undefined ? '' : `, score ${run.score}`;
   console.log(`Run complete: ${run.tier} tier, ${run.retries} retries${score}.`);
+  remember(run);
+}
+
+/** Saves what the fixes taught, now that they have passed. */
+function remember(run: Run): void {
+  if (!run.retries) return;
+  const saved = locked(root, () =>
+    (run.lessons ?? []).filter((raw) => {
+      const [, area = 'general', text = raw] = /^\[([^\]]+)\]\s*(.+)$/.exec(raw) ?? [];
+      return addLesson(root, area, text);
+    }),
+  );
+  if (saved.length) console.log(`Recorded in learning.md:\n${saved.map((l) => `- ${l}`).join('\n')}`);
+  else console.log('If a failure taught something reusable, record it: lesson <area> "<one sentence>"');
+}
+
+function record(kind: 'lesson' | 'decision', [first, ...rest]: string[]): void {
+  const second = rest.join(' ');
+  if (!first || !second) stop(`Usage: ${kind} ${kind === 'lesson' ? '<area>' : '"<title>"'} "<${kind === 'lesson' ? 'one sentence' : 'why'}>"`);
+  locked(root, () => (kind === 'lesson' ? addLesson(root, first, second) : addDecision(root, first, second)));
+  console.log('Recorded.');
 }
 
 const commands: Record<string, () => void> = {
   start: () => start(args),
   gate: () => next(gate(open())),
   finish,
+  lesson: () => record('lesson', args),
+  decision: () => record('decision', args),
   status: () => {
     const run = open();
     console.log(`${run.id}: ${run.status}, retries ${run.retries}${run.score === undefined ? '' : `, score ${run.score}`}`);

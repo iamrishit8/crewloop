@@ -5,8 +5,9 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fingerprint } from './checks.js';
+import { relevantLessons } from './memory.js';
 import { fail, holds, judge, missing, nextStep } from './rules.js';
-import { allRuns, currentRun, isOpen, loadSettings, locked, runsDir, save, type Run } from './state.js';
+import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, runsDir, save, type Run } from './state.js';
 
 interface Event {
   hook_event_name: string;
@@ -69,6 +70,20 @@ function beforeTool(root: string, event: Event, run: Run | undefined): void {
   if (run.awaitingFix || !holds(run, needs, tree)) deny(`Too early for ${agent}. ${step()}`);
 }
 
+/** Gives a starting agent only the lessons that match its task. */
+function agentStarting(root: string, event: Event, run: Run): void {
+  const contract = join(runDir(root, run.id), 'contract.md');
+  if (!existsSync(contract)) return;
+  const lessons = relevantLessons(root, [readFileSync(contract, 'utf8'), ...run.failures].join('\n'));
+  if (!lessons.length) return;
+  reply({
+    hookSpecificOutput: {
+      hookEventName: 'SubagentStart',
+      additionalContext: `Lessons from earlier runs in this project:\n${lessons.join('\n')}`,
+    },
+  });
+}
+
 function agentStopped(root: string, event: Event, run: Run): void {
   const agent = event.agent_type ?? '';
   if (!['crewloop-worker', 'crewloop-tester', 'crewloop-evaluator'].includes(agent)) return;
@@ -99,6 +114,9 @@ function agentStopped(root: string, event: Event, run: Run): void {
     if (verdict.kind === 'blocked') return;
 
     if (agent === 'crewloop-worker') {
+      const lesson = /^\s*LESSON:\s*(.+)$/im.exec(report)?.[1]?.trim();
+      // Only a fix after a failure has taught us something.
+      if (fresh.retries > 0 && lesson && !/^(none|n\/a|-)\b/i.test(lesson)) (fresh.lessons ??= []).push(lesson);
       fresh.awaitingFix = false;
       fresh.passed = { build: tree };
       return;
@@ -147,7 +165,8 @@ try {
     const run = currentRun(root, event.session_id);
     if (event.hook_event_name === 'PreToolUse') beforeTool(root, event, run);
     else if (run && isOpen(run)) {
-      if (event.hook_event_name === 'SubagentStop') agentStopped(root, event, run);
+      if (event.hook_event_name === 'SubagentStart') agentStarting(root, event, run);
+      else if (event.hook_event_name === 'SubagentStop') agentStopped(root, event, run);
       else if (event.hook_event_name === 'Stop') sessionStopping(root, event, run);
     }
   }

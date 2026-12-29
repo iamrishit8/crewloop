@@ -184,3 +184,40 @@ test('leaves the Git index as the user had it', () => {
   t.cli('gate');
   expect(staged()).toBe('mine.js\n');
 });
+
+test('a lesson from one run is given to a later, related run', () => {
+  const t = setup();
+  const contract = (text: string) => {
+    const [id] = readdirSync(join(t.root, '.crewloop/runs')).filter((n) => !n.startsWith('.')).sort().reverse();
+    writeFileSync(join(t.root, '.crewloop/runs', id!, 'contract.md'), text);
+  };
+  const lessonsFor = () =>
+    t.hook({ hook_event_name: 'SubagentStart', agent_type: 'crewloop-worker', agent_id: 'w' })?.hookSpecificOutput
+      .additionalContext as string | undefined;
+
+  t.cli('start', 'small', 'first');
+  t.work('BUG\n');
+  t.cli('gate');
+  writeFileSync(join(t.root, 'code.js'), GOOD);
+  t.agent('worker', 'STATUS: done\nLESSON: [invoice] Round invoice totals after adding tax');
+  t.cli('gate');
+  t.agent('tester', passing);
+  expect(t.cli('finish')).toContain('Recorded in learning.md');
+
+  t.cli('start', 'small', 'second');
+  contract('Goal: show the invoice total');
+  expect(lessonsFor()).toContain('Round invoice totals after adding tax');
+  contract('Goal: change the logo');
+  expect(lessonsFor()).toBeUndefined();
+});
+
+test('keeps no lesson from a run that passed first time', () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  writeFileSync(join(t.root, 'code.js'), 'export const value = 2;\n');
+  t.agent('worker', 'STATUS: done\nLESSON: [x] guessed advice');
+  t.cli('gate');
+  t.agent('tester', passing);
+  t.cli('finish');
+  expect(readFileSync(join(t.root, 'learning.md'), 'utf8')).not.toContain('guessed advice');
+});

@@ -49,7 +49,7 @@ export function artifacts(config: Config): Artifact[] {
 function runtime(): Artifact[] {
   // Resolves to dist/runtime whether this module runs from src/ or dist/.
   const folder = new URL('../dist/runtime/', import.meta.url);
-  const files = ['state.js', 'rules.js', 'checks.js', 'cli.js', 'hook.js'].map((name) => ({
+  const files = ['state.js', 'rules.js', 'checks.js', 'memory.js', 'cli.js', 'hook.js'].map((name) => ({
     path: `.crewloop/runtime/${name}`,
     kind: 'owned' as const,
     // The user's linter shouldn't check our files.
@@ -68,6 +68,7 @@ const HOOK = {
 
 const HOOKS = {
   PreToolUse: [{ matcher: 'Agent|SubagentHandback', hooks: [HOOK] }],
+  SubagentStart: [{ matcher: 'crewloop-(worker|tester|evaluator)', hooks: [HOOK] }],
   SubagentStop: [{ matcher: 'crewloop-.*', hooks: [HOOK] }],
   Stop: [{ hooks: [HOOK] }],
 };
@@ -113,7 +114,7 @@ Reply with only:
 STATUS: done | blocked
 FILES: <changed paths, comma separated>
 NOTES: <at most 3 lines>
-LESSON: <one reusable lesson, or none>
+LESSON: [area] <what would prevent the failure you fixed, or none>
 `,
   });
 
@@ -202,7 +203,8 @@ Write \`contract.md\` in the run folder:
 - Acceptance criteria: numbered and testable
 - Parts: one per worker, each owning different files
 - Project rules that matter here
-- Lessons: only the lines of \`learning.md\` that apply
+
+Don't read \`learning.md\`: agents receive the lessons that apply.
 
 \`workers\` is a maximum. Split only independent work. If you don't know where the code is and \`crewloop-scout\` exists, ask it first.
 
@@ -218,8 +220,8 @@ To ask the user something, run \`pause\` first, then \`resume\`. If they say to 
 
 ## Record
 
-- Append choices that are costly to reverse to \`decisions.md\`.
-- If a failure taught something reusable, add one line to \`learning.md\` as \`- [area] lesson\`. Merge similar lines and keep it under 40.
+- For a choice that is costly to reverse, run \`decision "<title>" "<why>"\`.
+- \`finish\` records lessons from fixes. To add one yourself, run \`lesson <area> "<one sentence>"\`.
 
 ## Report
 
@@ -241,5 +243,5 @@ Choices that are costly to reverse, and why. Add new entries at the end.
 
 const LEARNING = `# Lessons
 
-One line each, as \`- [area] lesson\`. Merge similar lines and keep under 40.
+One line each, as \`- [area] lesson\`. Crewloop merges repeats, keeps 40 and gives agents the ones that match their task.
 `;
