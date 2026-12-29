@@ -9,8 +9,8 @@
 | Phase | Delivers | Status |
 |---|---|---|
 | 0 | Project docs and rules | Done |
-| 1 | CLI skeleton and platform checks | In progress |
-| 2 | Setup wizard and agent templates | |
+| 1 | CLI skeleton and platform checks | Done |
+| 2 | Setup wizard and agent templates | Next |
 | 3 | Enforced workflow loop | |
 | 4 | Project memory | |
 | 5 | Token measurement and tuning | |
@@ -103,12 +103,12 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 
 ## Phase 1: CLI skeleton and platform checks
 
-- [ ] TypeScript package with build, lint and tests
-- [ ] `crewloop` command with `--help` and `--version`
-- [ ] CI on macOS, Linux and Windows
-- [ ] Check in a real session: hooks can block an agent, model override works, a resumed worker keeps its context
-- [ ] Check how hooks receive agent reports in normal mode and auto mode, since the docs describe different paths
-- [ ] Record results in `decisions.md`
+- [x] TypeScript package with build, lint and tests
+- [x] `crewloop` command with `--help` and `--version`
+- [x] CI on macOS, Linux and Windows
+- [x] Check in a real session: hooks can block an agent, model override works, a resumed worker keeps its context
+- [x] Check how hooks receive agent reports in normal mode and auto mode, since the docs describe different paths
+- [x] Record results in `decisions.md`
 
 **Exit:** CI is green, and every platform assumption is confirmed or has a fallback.
 
@@ -127,8 +127,8 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 
 - [ ] Run state: tier, stage, retries, contract, results
 - [ ] Gate that runs project commands and returns only failures
-- [ ] Report validation and score calculation
-- [ ] Hooks that stop a run from finishing with stages missing
+- [ ] Report validation and score calculation, reading both report paths (decisions 012 and 013)
+- [ ] Hooks that stop a run from finishing with stages missing, while allowing waits on running agents (decision 014)
 - [ ] Failure routing, final-retry model upgrade, and handoff to the user at the limit
 - [ ] Clean pause and cancel, so hooks never trap the user
 - [ ] End-to-end tests: pass, gate failure, tester failure, low score, retry limit

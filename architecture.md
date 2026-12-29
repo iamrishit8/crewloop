@@ -1,6 +1,6 @@
 # Architecture
 
-Planned design. Nothing here is implemented yet; each phase updates this file.
+Planned design. So far only the CLI entry point exists (`src/bin.ts`, `src/cli.ts`); each phase updates this file.
 
 ## Overview
 
@@ -45,5 +45,6 @@ npx crewloop init
 - The config is the source of truth for models, limits and commands.
 - Only the hook script changes run state. Agents report results; they don't declare a run passed.
 - Agents exchange file paths and short reports, not full transcripts.
+- The hook script reads a report from the handback call when present, and from the final message otherwise.
 - The writer records what it created, so update and uninstall can leave user content alone.
 - Project check commands come from the user's config, and the user confirms them during setup.

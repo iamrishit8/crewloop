@@ -31,3 +31,29 @@ Newest last. Don't rewrite old entries; add a new one that replaces them.
 
 ## 010: Generate the Graphify graph at the end
 2026-12-29. It documents how this repo was built. It is not a dependency or a feature for Crewloop users.
+
+## 011: Platform behaviour we rely on
+2026-12-29. Checked with `scripts/platform-check` on Claude Code 2.1.358, macOS, headless sessions, in default and auto mode.
+
+| Behaviour | Result |
+|---|---|
+| `SubagentStop` can block a worker | Yes, in both modes |
+| `Stop` can block the main session | Yes, in both modes |
+| A per-call `model` overrides the agent's model | Yes |
+| `SendMessage` resumes a worker with its context | Yes, in the background |
+| `omitClaudeMd` hides `CLAUDE.md` | Yes, confirmed against a control agent in default mode |
+| Where a report appears | Default mode: `last_assistant_message`. Auto mode: a `SubagentHandback` tool call |
+
+Not checked: interactive sessions, real sessions on Windows or Linux, the `effort` field, and Claude Code's cap on repeated stop-hook blocks.
+
+## 012: Read reports from the handback call first
+2026-12-29. In auto mode a report is sent through `SubagentHandback`, and the docs say `last_assistant_message` may then hold different text. The hook uses the handback message when there is one, and `last_assistant_message` otherwise.
+
+## 013: Validate every report, not only the first
+2026-12-29. A blocked worker in auto mode resent the same report unchanged. The hook therefore checks each attempt, with a limit so it cannot loop forever. In default mode the orchestrator received only the reply written after the block, so a block reason must ask for the complete report again.
+
+## 014: Let the session wait for running agents
+2026-12-29. Resumed workers run in the background, and `Stop` fires while the orchestrator waits for them. The hook allows that stop when `background_tasks` lists a running Crewloop agent, and enforces stages only when nothing is running.
+
+## 015: Use TypeScript 6 and Node 22.12+
+2026-12-29. The lint tooling does not support TypeScript 7 yet. Commander requires Node 22.12.

@@ -48,6 +48,8 @@ A short file written before any code. It contains the goal, testable acceptance 
 3. The third and final retry uses a fresh worker on a stronger model.
 4. If that fails, the user gets a summary of what was tried and what still fails.
 
+Every report is checked, including a resent one. The session may pause while an agent is still running; stages are enforced once nothing is running.
+
 After any fix the gate runs again. The tester and evaluator recheck the failed items and anything the fix touched.
 
 ## Remembering
