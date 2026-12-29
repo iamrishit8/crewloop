@@ -1,4 +1,4 @@
-# crewloop
+# <img src="https://iamrishit8.github.io/crewloop/logo.svg" width="32" alt=""> crewloop
 
 A self-checking agent crew for [Claude Code](https://claude.com/claude-code). Workers build, a tester tries to break it, an evaluator scores it, and failures go back until the work passes.
 
