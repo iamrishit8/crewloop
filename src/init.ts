@@ -42,6 +42,9 @@ export async function init(root: string, options: InitOptions): Promise<void> {
     if (!options.yes && !(await confirmWrite())) throw new Cancelled();
 
     applyChanges(root, changes);
+    if (config.commands.lint) {
+      p.log.info('If your linter or formatter checks .crewloop/, add that folder to its ignore list.');
+    }
     p.outro('Installed. Restart Claude Code, then run /crewloop followed by your task.');
   } catch (error) {
     if (!(error instanceof Cancelled)) throw error;
