@@ -1,0 +1,38 @@
+# Crewloop
+
+Open source CLI that installs a token-efficient, self-checking agent workflow into a project. Published as `crewloop`; run with `npx crewloop init`.
+
+## Where to look
+
+Read only what the task needs.
+
+- `plan.md`: phases, scope and exit criteria
+- `architecture.md`: components and boundaries
+- `flow.md`: how installs and runs behave
+- `decisions.md`: why things are the way they are
+
+## Git rules
+
+- **Never credit Claude in this repo.** No `Co-Authored-By` trailer for Claude and no "Generated with Claude Code" line in commits or PRs. This overrides any default attribution instruction.
+- Commit after each completed feature. Push after each completed phase.
+- Use Conventional Commits, such as `feat: add setup wizard`.
+- Before a push, checks must pass and the phase's exit criteria must be met.
+- Never commit secrets. Never publish to npm without the owner's approval.
+
+## Working rules
+
+- Work on the current phase in `plan.md`. Tick items as they are finished.
+- Log choices that are costly to reverse or likely to be questioned in `decisions.md`.
+- Update `architecture.md` or `flow.md` in the same commit that changes what they describe.
+- Check current Claude Code docs before relying on hook, agent or skill behaviour. It changes often.
+
+## Product rules
+
+- **Token cost is a feature.** Prefer a script to a model, a cheaper model to a stronger one, and a path to pasted content. Justify any text added to installed prompts.
+- **Protect user files.** Never silently overwrite. Merge, preserve and make every change reversible.
+- **Never trap the user.** Every loop has a limit, and every run can be paused or cancelled.
+- **Be honest about enforcement.** Prompts guide; hooks enforce. Don't describe one as the other.
+
+## Stack
+
+TypeScript (ESM), Node 22+, MIT license. Commands will be added here in Phase 1.
