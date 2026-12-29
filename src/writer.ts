@@ -49,6 +49,7 @@ function planOne(root: string, artifact: Artifact, recorded: string | undefined,
   const { path, kind } = artifact;
   const current = readInside(root, path);
   if (kind === 'block') return planBlock(path, current, artifact.content, recorded, force);
+  if (kind === 'hooks') return planHooks(path, current, artifact.content);
 
   const content = artifact.content;
   const tracked = kind === 'owned' ? hash(content) : undefined;
@@ -91,6 +92,36 @@ function planBlock(
   if (hash(existing) === recorded) return { path, action: 'update', content, hash: tracked };
   if (force) return { path, action: 'update', content, hash: tracked, backup: true };
   return { path, action: 'keep', reason: 'you edited the crewloop section', hash: recorded };
+}
+
+type HookGroups = Record<string, { hooks?: { args?: string[] }[] }[]>;
+const isOurs = (hook: { args?: string[] }) => hook.args?.some((a) => a.includes('.crewloop/runtime/')) ?? false;
+
+/** Swaps in our hooks and leaves every other setting and hook as it was. */
+function planHooks(path: string, current: string | undefined, wanted: string): Change {
+  let settings: { hooks?: HookGroups } = {};
+  if (current !== undefined && current.trim() !== '') {
+    try {
+      settings = JSON.parse(current) as typeof settings;
+      if (typeof settings !== 'object' || settings === null || Array.isArray(settings)) throw new Error();
+    } catch {
+      return { path, action: 'keep', reason: 'not valid JSON, so the hooks are NOT installed. Fix it and rerun' };
+    }
+  }
+  const before = JSON.stringify(settings);
+  const hooks: HookGroups = { ...settings.hooks };
+  for (const [event, groups] of Object.entries(JSON.parse(wanted) as HookGroups)) {
+    const theirs = (hooks[event] ?? []).flatMap((group) => {
+      const rest = (group.hooks ?? []).filter((h) => !isOurs(h));
+      if (rest.length === (group.hooks ?? []).length) return [group];
+      return rest.length ? [{ ...group, hooks: rest }] : [];
+    });
+    hooks[event] = [...theirs, ...groups];
+  }
+  const merged = { ...settings, hooks };
+  if (current !== undefined && JSON.stringify(merged) === before) return { path, action: 'unchanged' };
+  const content = JSON.stringify(merged, null, 2) + '\n';
+  return { path, action: current === undefined ? 'create' : 'update', content };
 }
 
 export function applyChanges(root: string, changes: Change[]): void {

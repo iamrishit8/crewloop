@@ -42,7 +42,7 @@ export async function init(root: string, options: InitOptions): Promise<void> {
     if (!options.yes && !(await confirmWrite())) throw new Cancelled();
 
     applyChanges(root, changes);
-    p.outro('Installed. In Claude Code, run /crewloop followed by your task.');
+    p.outro('Installed. Restart Claude Code, then run /crewloop followed by your task.');
   } catch (error) {
     if (!(error instanceof Cancelled)) throw error;
     p.cancel('Cancelled. Nothing was written.');

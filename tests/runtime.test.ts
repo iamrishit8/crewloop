@@ -1,0 +1,186 @@
+// Drives the installed scripts the way Claude Code would, without any model.
+import { spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { expect, test } from 'vitest';
+import { project } from './helpers.js';
+
+const GOOD = 'export const value = 1;\n';
+const SESSION = 'session-1';
+const passing = { verdict: 'pass', failures: [] };
+const ratings = (n: number) => ({ criteria: n, correctness: n, quality: n, security: n, unmet: [], critical: [], fixes: [] });
+
+function setup() {
+  // The check fails while the code says BUG.
+  const check = "process.exit(require('fs').readFileSync('code.js','utf8').includes('BUG') ? 1 : 0)";
+  const root = project({ 'code.js': GOOD, 'check.cjs': check, 'package.json': '{"scripts":{"test":"node check.cjs"}}' });
+  const run = (args: string[], input = '') =>
+    spawnSync(process.execPath, args, {
+      cwd: root,
+      encoding: 'utf8',
+      input,
+      env: { ...process.env, CLAUDE_PROJECT_DIR: root, CLAUDE_CODE_SESSION_ID: SESSION },
+    });
+  run([resolve('dist/bin.js'), 'init', '--yes']);
+  for (const args of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x']]) {
+    spawnSync('git', args, { cwd: root });
+  }
+
+  const cli = (...args: string[]) => run(['.crewloop/runtime/cli.js', ...args]).stdout;
+  const hook = (event: object) => {
+    const out = run(['.crewloop/runtime/hook.js'], JSON.stringify({ session_id: SESSION, cwd: root, ...event })).stdout;
+    return out ? JSON.parse(out) : undefined;
+  };
+  const agent = (name: string, report: unknown, id = name) =>
+    hook({
+      hook_event_name: 'SubagentStop',
+      agent_type: `crewloop-${name}`,
+      agent_id: id,
+      last_assistant_message: typeof report === 'string' ? report : '```json\n' + JSON.stringify(report) + '\n```',
+    });
+  const launch = (name: string, model?: string) =>
+    hook({ hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: { subagent_type: `crewloop-${name}`, model } })
+      ?.hookSpecificOutput.permissionDecisionReason as string | undefined;
+  const stop = (extra: object = {}) => hook({ hook_event_name: 'Stop', ...extra });
+  const state = () => {
+    const [id] = readdirSync(join(root, '.crewloop/runs')).filter((n) => !n.startsWith('.')).sort().reverse();
+    return JSON.parse(readFileSync(join(root, '.crewloop/runs', id!, 'state.json'), 'utf8'));
+  };
+  const work = (code = GOOD) => {
+    writeFileSync(join(root, 'code.js'), code);
+    agent('worker', 'STATUS: done');
+  };
+  return { root, cli, hook, agent, launch, stop, state, work };
+}
+
+test('a clean run passes every stage and is scored by code', () => {
+  const t = setup();
+  t.cli('start', 'full', 'demo');
+  t.work('export const value = 2;\n');
+  expect(t.cli('gate')).toContain('Gate passed: test');
+  t.agent('tester', passing);
+  t.agent('evaluator', { ...ratings(90), security: 50 });
+  expect(t.cli('finish')).toContain('Run complete: full tier, 0 retries, score 84');
+  expect(t.stop()).toBeUndefined();
+});
+
+test('blocks skipped stages and stages taken out of order', () => {
+  const t = setup();
+  expect(t.launch('worker')).toContain('No Crewloop run is open');
+  t.cli('start', 'full', 'demo');
+  expect(t.launch('tester')).toContain('Too early');
+  t.work('export const value = 2;\n');
+  expect(t.launch('evaluator')).toContain('Too early');
+  expect(t.cli('finish')).toContain('gate');
+  expect(t.stop().reason).toContain('missing: gate, test, evaluate');
+  expect(t.state().status).toBe('active');
+});
+
+test('a code change after a stage passed makes it run again', () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  t.work('export const value = 2;\n');
+  t.cli('gate');
+  t.agent('tester', passing);
+  writeFileSync(join(t.root, 'code.js'), 'export const value = 3;\n');
+  expect(t.cli('finish')).toContain('Run:');
+  expect(t.state().status).toBe('active');
+});
+
+test('a gate failure goes back with its output, counted once', () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  t.work('BUG\n');
+  expect(t.cli('gate')).toMatch(/test failed[\s\S]*Resume the same worker/);
+  t.cli('gate');
+  expect(t.state().retries).toBe(1);
+  t.work('export const value = 2;\n');
+  expect(t.cli('gate')).toContain('Gate passed');
+});
+
+test('a tester failure and a low score go back to the worker', () => {
+  const t = setup();
+  t.cli('start', 'full', 'demo');
+  t.work();
+  t.cli('gate');
+  t.agent('tester', { verdict: 'fail', failures: [{ where: 'code.js:1', problem: 'wrong value' }] });
+  expect(t.cli('status')).toContain('code.js:1 | wrong value');
+
+  t.work();
+  t.cli('gate');
+  t.agent('tester', passing);
+  t.agent('evaluator', { ...ratings(70), fixes: ['name it better'] });
+  expect(t.cli('status')).toContain('name it better');
+  expect(t.state()).toMatchObject({ retries: 2, score: 70 });
+});
+
+test('a high score still fails with a critical issue', () => {
+  const t = setup();
+  t.cli('start', 'full', 'demo');
+  t.work();
+  t.cli('gate');
+  t.agent('tester', passing);
+  t.agent('evaluator', { ...ratings(100), critical: ['code.js:1 leaks a key'] });
+  expect(t.state().passed.evaluate).toBeUndefined();
+});
+
+test('the last retry needs the stronger model, then the user takes over', () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  for (let i = 0; i < 3; i++) {
+    t.work(`BUG ${i}\n`);
+    t.cli('gate');
+  }
+  expect(t.launch('worker')).toContain('model "opus"');
+  expect(t.launch('worker', 'opus')).toBeUndefined();
+  t.work('BUG again\n');
+  expect(t.cli('gate')).toContain('Out of retries');
+  expect(t.state().status).toBe('escalated');
+  expect(t.stop()).toBeUndefined();
+});
+
+test('rejects a malformed report every time, but only twice', () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  expect(t.agent('worker', 'all good').decision).toBe('block');
+  expect(t.agent('worker', 'all good').decision).toBe('block');
+  expect(t.agent('worker', 'all good')).toBeUndefined();
+  expect(t.state().passed.build).toBeUndefined();
+});
+
+test("reads auto mode's report from the handback call", () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  const id = 'abc';
+  t.hook({ hook_event_name: 'PreToolUse', tool_name: 'SubagentHandback', agent_type: 'crewloop-worker', agent_id: id, tool_input: { message: 'STATUS: done' } });
+  expect(t.agent('worker', 'Sent my report.', id)).toBeUndefined();
+  expect(t.state().passed.build).toBeDefined();
+});
+
+test('never traps the user', () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  expect(t.stop({ background_tasks: [{ status: 'running', agent_type: 'crewloop-worker' }] })).toBeUndefined();
+  expect(t.stop({ session_id: 'another chat' })).toBeUndefined();
+
+  for (let i = 0; i < 3; i++) expect(t.stop().decision).toBe('block');
+  expect(t.stop().systemMessage).toContain('paused');
+  expect(t.stop()).toBeUndefined();
+
+  t.cli('resume');
+  t.cli('cancel');
+  expect(t.stop()).toBeUndefined();
+  writeFileSync(join(t.root, '.crewloop/config.json'), '{');
+  expect(t.stop()).toBeUndefined();
+});
+
+test('leaves the Git index as the user had it', () => {
+  const t = setup();
+  writeFileSync(join(t.root, 'mine.js'), 'staged\n');
+  spawnSync('git', ['add', 'mine.js'], { cwd: t.root });
+  const staged = () => spawnSync('git', ['diff', '--cached', '--name-only'], { cwd: t.root, encoding: 'utf8' }).stdout;
+  t.cli('start', 'small', 'demo');
+  t.work('export const value = 2;\n');
+  t.cli('gate');
+  expect(staged()).toBe('mine.js\n');
+});

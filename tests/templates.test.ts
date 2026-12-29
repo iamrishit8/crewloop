@@ -25,7 +25,17 @@ test('installs the scout only when asked', () => {
 
 // A real run once used `git add -N` and `git reset`, which unstages the user's work.
 test('tells the orchestrator to leave the Git index alone', () => {
-  expect(content('.claude/skills/crewloop/SKILL.md')).toContain('Never stage, unstage, stash or reset');
+  expect(content('.claude/skills/crewloop/SKILL.md')).toContain('never stage, stash or reset');
+});
+
+test('installs runtime scripts that import only Node and each other', () => {
+  const scripts = artifacts(config).filter((a) => a.path.startsWith('.crewloop/runtime/') && a.path.endsWith('.js'));
+  expect(scripts).toHaveLength(5);
+  for (const script of scripts) {
+    for (const [, from] of script.content.matchAll(/^import .* from '([^']+)';/gm)) {
+      expect(from, script.path).toMatch(/^(node:|\.\/)/);
+    }
+  }
 });
 
 // Guards the token budget: these are loaded into users' sessions.

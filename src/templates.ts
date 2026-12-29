@@ -2,6 +2,7 @@
  * Everything Crewloop installs. This text is loaded into users' sessions and costs
  * them tokens on every run, so add to it only when it changes behaviour.
  */
+import { readFileSync } from 'node:fs';
 import type { Config, ModelChoice } from './config.js';
 
 export type Kind =
@@ -12,7 +13,9 @@ export type Kind =
   /** Created once, then left to the project. */
   | 'seed'
   /** Holds the wizard's answers, so it is rewritten to match them. */
-  | 'config';
+  | 'config'
+  /** Hooks merged into a settings file the user owns. */
+  | 'hooks';
 
 export interface Artifact {
   path: string;
@@ -32,6 +35,8 @@ export function artifacts(config: Config): Artifact[] {
   return [
     { path: '.crewloop/config.json', kind: 'config', content: JSON.stringify(config, null, 2) + '\n' },
     owned('.crewloop/.gitignore', 'runs/\nbackups/\n'),
+    ...runtime(),
+    { path: '.claude/settings.json', kind: 'hooks', content: JSON.stringify(HOOKS) },
     ...agents,
     owned('.claude/skills/crewloop/SKILL.md', SKILL),
     { path: 'CLAUDE.md', kind: 'block', content: CLAUDE_BLOCK },
@@ -39,6 +44,33 @@ export function artifacts(config: Config): Artifact[] {
     { path: 'learning.md', kind: 'seed', content: LEARNING },
   ];
 }
+
+/** The compiled scripts in src/runtime, copied into the project so they run without this package. */
+function runtime(): Artifact[] {
+  // Resolves to dist/runtime whether this module runs from src/ or dist/.
+  const folder = new URL('../dist/runtime/', import.meta.url);
+  const files = ['state.js', 'rules.js', 'checks.js', 'cli.js', 'hook.js'].map((name) => ({
+    path: `.crewloop/runtime/${name}`,
+    kind: 'owned' as const,
+    // The user's linter shouldn't check our files.
+    content: '/* eslint-disable */\n' + readFileSync(new URL(name, folder), 'utf8'),
+  }));
+  // Keeps Node reading these as ES modules inside a CommonJS project.
+  return [{ path: '.crewloop/runtime/package.json', kind: 'owned', content: '{ "type": "module" }\n' }, ...files];
+}
+
+const HOOK = {
+  type: 'command',
+  command: 'node',
+  args: ['${CLAUDE_PROJECT_DIR}/.crewloop/runtime/hook.js'],
+  timeout: 30,
+};
+
+const HOOKS = {
+  PreToolUse: [{ matcher: 'Agent|SubagentHandback', hooks: [HOOK] }],
+  SubagentStop: [{ matcher: 'crewloop-.*', hooks: [HOOK] }],
+  Stop: [{ hooks: [HOOK] }],
+};
 
 interface Agent {
   name: string;
@@ -151,72 +183,47 @@ description: Build, test and score a code change with a small agent crew. Use fo
 
 You are the orchestrator. The task is the user's request. $ARGUMENTS
 
-Read \`.crewloop/config.json\` once for \`workers\`, \`passScore\`, \`maxRetries\`, \`commands\` and \`models\`.
+A script tracks the run, checks every report and computes the score. Run it as \`node .crewloop/runtime/cli.js <command>\` and do what it prints. Hooks block steps taken out of order. Never edit anything under \`.crewloop/\` except your contract.
 
-## 1. Choose a tier
+## 1. Start
 
-State it in one line.
+Read \`.crewloop/config.json\` for \`workers\`, then run \`start <tier> <short-name>\`.
 
-| Tier | For | Steps |
-|---|---|---|
-| Trivial | Typo, copy change | Make the change yourself, then Gate |
-| Small | Contained bug fix | Contract, one worker, Gate, Test |
-| Full | New feature, risky change | All steps |
-
-Authentication, payments, data migrations and security are always Full.
+| Tier | For |
+|---|---|
+| trivial | Typo, copy change: make it yourself, then \`finish\` |
+| small | Contained bug fix |
+| full | New feature or risky change. Always for authentication, payments, data migrations and security |
 
 ## 2. Contract
 
-Create \`.crewloop/runs/<date>-<short-name>/contract.md\` with:
+Write \`contract.md\` in the run folder:
 - Goal
 - Acceptance criteria: numbered and testable
-- Parts: one per worker, each with the files it owns, with no overlap
+- Parts: one per worker, each owning different files
 - Project rules that matter here
 - Lessons: only the lines of \`learning.md\` that apply
 
-\`workers\` is a maximum. Split the work only when the parts are independent. If you don't know where the code is and \`crewloop-scout\` exists, ask it first.
+\`workers\` is a maximum. Split only independent work. If you don't know where the code is and \`crewloop-scout\` exists, ask it first.
 
-## 3. Build
+## 3. Loop
 
-Start one \`crewloop-worker\` per part, together if there are several. Give each the contract path and its part number, not the contents. Wait for all of them.
+- Start one \`crewloop-worker\` per part, together if several. Pass the contract path and part number, not the contents. Wait for all.
+- Run \`gate\` with a 10 minute timeout. It runs the checks and writes \`changes.diff\`.
+- Give \`crewloop-tester\`, then in the full tier \`crewloop-evaluator\`, the paths of \`contract.md\` and \`changes.diff\`.
+- After each agent, run \`status\` to get the next step. On a failure it lists what to send back.
+- Last, check each criterion against the diff yourself and run \`finish\`. Only \`finish\` completes a run.
 
-## 4. Gate
-
-Run each non-empty command in \`commands\`. On failure, retry with only the failing lines (about 40 at most).
-
-## 5. Test
-
-Write \`changes.diff\` in the run folder with \`git diff HEAD\`, then append the paths from \`git ls-files --others --exclude-standard\`; agents read new files directly. Without Git, list the changed files. Never stage, unstage, stash or reset: the index belongs to the user.
-
-Give \`crewloop-tester\` the contract and diff paths. If it added tests, run the Gate again.
-
-## 6. Evaluate
-
-Refresh \`changes.diff\`, then give \`crewloop-evaluator\` the contract and diff paths.
-Score = 0.40 criteria + 0.25 correctness + 0.20 quality + 0.15 security.
-It passes only if the score is at least \`passScore\` and both \`unmet\` and \`critical\` are empty.
-
-## 7. Final check
-
-Check each acceptance criterion against the diff yourself and run the Gate once more.
-
-## Retries
-
-Any failure above is one retry, up to \`maxRetries\`.
-- Send back only the failed items.
-- Before the last retry, resume the same worker with SendMessage and wait for its reply.
-- For the last retry, start a new \`crewloop-worker\` and pass the \`model\` and \`effort\` from \`models.finalRetry\`.
-- After a fix, run the Gate again, then recheck the failed items and the code the fix touched.
-- With no retries left, stop and tell the user what was tried and what still fails.
+To ask the user something, run \`pause\` first, then \`resume\`. If they say to stop, run \`cancel\`. Don't commit unless asked, and never stage, stash or reset.
 
 ## Record
 
 - Append choices that are costly to reverse to \`decisions.md\`.
 - If a failure taught something reusable, add one line to \`learning.md\` as \`- [area] lesson\`. Merge similar lines and keep it under 40.
 
-## Finish
+## Report
 
-Report the tier, what changed, check results, score and retries used. Commit only if the user asked. If the user says to stop, stop.
+Tell the user the tier, what changed, check results, score and retries used.
 `;
 
 const CLAUDE_BLOCK = `<!-- crewloop:start -->

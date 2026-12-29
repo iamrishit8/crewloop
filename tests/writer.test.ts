@@ -88,3 +88,27 @@ test.skipIf(process.platform === 'win32')('refuses to write through a link out o
   symlinkSync(join(outside, 'shared.md'), join(root, 'CLAUDE.md'));
   expect(() => planChanges(root, [block('v1')])).toThrow('outside the project');
 });
+
+const hooks: Artifact = {
+  path: '.claude/settings.json',
+  kind: 'hooks',
+  content: JSON.stringify({ Stop: [{ hooks: [{ args: ['x/.crewloop/runtime/hook.js'] }] }] }),
+};
+
+test('merges hooks beside existing settings, without duplicating them', () => {
+  const mine = { model: 'opus', hooks: { Stop: [{ hooks: [{ command: 'mine' }] }] } };
+  const root = project({ '.claude/settings.json': JSON.stringify(mine) });
+  expect(install(root, [hooks])).toEqual(['update']);
+  expect(install(root, [hooks])).toEqual(['unchanged']);
+
+  const merged = JSON.parse(read(root, '.claude/settings.json'));
+  expect(merged.model).toBe('opus');
+  expect(merged.hooks.Stop).toHaveLength(2);
+  expect(merged.hooks.Stop[0]).toEqual(mine.hooks.Stop[0]);
+});
+
+test('leaves an unreadable settings file alone and says so', () => {
+  const root = project({ '.claude/settings.json': '{ // comment' });
+  const [change] = planChanges(root, [hooks]);
+  expect(change).toMatchObject({ action: 'keep', reason: expect.stringContaining('NOT installed') });
+});
