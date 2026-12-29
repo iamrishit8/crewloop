@@ -169,8 +169,8 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 
 ## Phase 7: Public release
 
-- [ ] README with quick start and demo
-- [ ] MIT license, contribution guide, issue templates
+- [ ] README with quick start and demo (quick start done; demo to record)
+- [ ] MIT license (done), contribution guide, issue templates
 - [ ] Run Graphify on the finished repo and commit the project graph
 - [ ] Final pass on `architecture.md` and `flow.md`
 - [ ] Trial on several real projects

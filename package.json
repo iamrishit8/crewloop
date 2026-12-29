@@ -1,6 +1,6 @@
 {
   "name": "crewloop",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Install a token-efficient, self-checking agent workflow into your project.",
   "license": "MIT",
   "type": "module",
@@ -37,5 +37,16 @@
     "typescript-eslint": "^8.79.0",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
-  }
+  },
+  "author": "Rishit Thakur",
+  "keywords": [
+    "claude-code",
+    "agents",
+    "multi-agent",
+    "workflow",
+    "cli",
+    "subagents"
+  ],
+  "homepage": "https://github.com/iamrishit8/crewloop#readme",
+  "bugs": "https://github.com/iamrishit8/crewloop/issues"
 }
