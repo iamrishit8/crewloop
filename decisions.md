@@ -66,3 +66,21 @@ Not checked: interactive sessions, real sessions on Windows or Linux, the `effor
 
 ## 018: Never touch the Git index
 2026-12-29. A real run saved the diff with `git add -N` and `git reset`, which would unstage the user's work. The skill now names read-only commands, and a test guards the rule.
+
+## 019: Run only inside the user's Claude Code chat
+2026-12-29. Owner's requirement, confirming decision 003: no Claude API and no API keys. The `claude -p` sessions in `scripts/` are for developing Crewloop and are not part of the product.
+
+## 020: A script decides what is complete
+2026-12-29. The runtime runs the gate, parses reports, computes scores and counts retries. Only `finish` marks a run done. This also shortens the skill.
+
+## 021: Fingerprint the tree instead of trusting order
+2026-12-29. Each passed stage records a hash of the diff and untracked files, so an edit by anyone makes it stale. Without Git, only a new worker report resets the stages.
+
+## 022: The script writes the diff
+2026-12-29. No prompt asks a model to run Git commands for the diff, which removes the cause of decision 018.
+
+## 023: Add no permission rules
+2026-12-29. Pre-approving the runtime would let the gate run whatever is in `config.json` without a prompt. Users choose whether to allow it.
+
+## 024: Enforcement has limits
+2026-12-29. A model can cancel a run, and after three stalled stops the session ends with the run paused. Never trapping the user matters more than forcing completion. Real runs showed both the blocking and the pause working.

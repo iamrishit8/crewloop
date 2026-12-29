@@ -11,8 +11,8 @@
 | 0 | Project docs and rules | Done |
 | 1 | CLI skeleton and platform checks | Done |
 | 2 | Setup wizard and agent templates | Done |
-| 3 | Enforced workflow loop | Next |
-| 4 | Project memory | |
+| 3 | Enforced workflow loop | Done |
+| 4 | Project memory | Next |
 | 5 | Token measurement and tuning | |
 | 6 | Safe update and uninstall | |
 | 7 | Public release | |
@@ -75,7 +75,7 @@ learning.md                     short, deduplicated lessons
 .claude/agents/crewloop-*.md    worker, tester, evaluator, optional scout
 .claude/skills/crewloop/        full workflow instructions
 .crewloop/config.json           agents, models, commands, limits
-.crewloop/hook.mjs              self-contained enforcement script
+.crewloop/runtime/              enforcement scripts, no dependencies
 .crewloop/runs/                 temporary run state, gitignored
 ```
 
@@ -125,14 +125,14 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 
 ## Phase 3: Enforced workflow loop
 
-- [ ] Install the hook script and merge its hooks into `.claude/settings.json`
-- [ ] Run state: tier, stage, retries, contract, results
-- [ ] Gate that runs project commands and returns only failures
-- [ ] Report validation and score calculation, reading both report paths (decisions 012 and 013)
-- [ ] Hooks that stop a run from finishing with stages missing, while allowing waits on running agents (decision 014)
-- [ ] Failure routing, final-retry model upgrade, and handoff to the user at the limit
-- [ ] Clean pause and cancel, so hooks never trap the user
-- [ ] End-to-end tests: pass, gate failure, tester failure, low score, retry limit
+- [x] Install the hook script and merge its hooks into `.claude/settings.json`
+- [x] Run state: tier, stage, retries, contract, results
+- [x] Gate that runs project commands and returns only failures
+- [x] Report validation and score calculation, reading both report paths (decisions 012 and 013)
+- [x] Hooks that stop a run from finishing with stages missing, while allowing waits on running agents (decision 014)
+- [x] Failure routing, final-retry model upgrade, and handoff to the user at the limit
+- [x] Clean pause and cancel, so hooks never trap the user
+- [x] End-to-end tests: pass, gate failure, tester failure, low score, retry limit
 
 **Exit:** a seeded bug is sent back and fixed, and an active run cannot be marked complete with a stage skipped.
 

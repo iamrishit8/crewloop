@@ -1,6 +1,6 @@
 # Flow
 
-Installing works as described. Running a task follows these steps by instruction; code enforces them from Phase 3.
+Both flows work as described. Choosing the tier, writing the contract and the final criteria check are done by the orchestrator; the runtime enforces the rest.
 
 ## Installing
 
@@ -42,6 +42,19 @@ The retry limit also applies to the Trivial tier.
 ## The contract
 
 A short file written before any code. It contains the goal, testable acceptance criteria, file ownership for each worker, and relevant lessons. Every agent works from it.
+
+## What is enforced
+
+| Attempt | What happens |
+|---|---|
+| Start an agent with no open run | Denied |
+| Start the tester before the gate passes, or the evaluator before the tester | Denied |
+| End the session with stages missing | Blocked; after three blocks with no progress, the run is paused and the user told |
+| Send a malformed report | Sent back, at most twice; the stage stays unpassed |
+| Change code after a stage passed | That stage must run again (Git projects) |
+| Last retry without the stronger model | Denied |
+
+`pause` and `cancel` always work. Enforcement guards against skipped steps, not against a model that deliberately cancels a run or edits its state.
 
 ## Retrying
 

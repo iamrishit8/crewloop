@@ -1,6 +1,6 @@
 # Architecture
 
-The installer and the workflow prompts exist. The hook script, state and enforcement are planned for Phase 3, so the workflow is currently guided by prompts only.
+The installer and the enforced loop exist. Project memory is still guided by prompts only.
 
 ## Overview
 
@@ -34,19 +34,27 @@ npx crewloop init
 |---|---|---|
 | `CLAUDE.md` block | Say when to use the workflow | Read by the session |
 | Skill | Explain how to orchestrate a run | Read by the session |
-| Worker | Implement its assigned part of the contract | Yes |
+| Worker | Implement its part of the contract | Yes |
 | Tester | Add tests and look for bugs | Yes |
 | Evaluator | Rate the work; has no edit tools | Yes |
-| Scout | Locate relevant files | Yes |
-| Hook script | Gate, state, scoring and enforcement | No |
+| Scout (optional) | Locate relevant files | Yes |
+| `runtime/cli.js` | Start, gate, finish, pause and cancel runs | No |
+| `runtime/hook.js` | Order stages, read reports, block early stops | No |
+| `runtime/rules.js` | Scoring, retries and the next step | No |
+| `runtime/checks.js` | Gate, diff and tree fingerprint | No |
+| `runtime/state.js` | Run state and locking | No |
 | Memory files | Store decisions and lessons | Read selectively |
+
+The runtime is written in `src/runtime/`, compiled, and copied into `.crewloop/runtime/`. It imports only Node built-ins.
 
 ## Boundaries
 
 - The config is the source of truth for models, limits and commands.
-- Only the hook script changes run state. Agents report results; they don't declare a run passed.
+- Only the runtime changes run state, in `.crewloop/runs/<id>/state.json`. Agents report results; they don't declare a run passed.
 - Agents exchange file paths and short reports, not full transcripts.
-- The hook script reads a report from the handback call when present, and from the final message otherwise.
+- The hook reads a report from the handback call when present, and from the final message otherwise.
+- A passed stage stores a fingerprint of the working tree, so later code changes invalidate it.
+- A hook error lets Claude continue. Failing open is preferred to trapping the user.
 - `.crewloop/manifest.json` records a hash of what the writer wrote. A file that no longer matches was edited by the user and is left alone.
 - The writer refuses paths that resolve outside the project.
 - Agents never change the Git index.
