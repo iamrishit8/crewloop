@@ -35,4 +35,7 @@ Read only what the task needs.
 
 ## Stack
 
-TypeScript (ESM), Node 22+, MIT license. Commands will be added here in Phase 1.
+TypeScript (ESM), Node 22.12+, MIT license.
+
+- `npm run check`: lint, type-check, build and test. Run before every commit.
+- `npm test`: build, then test. CLI tests run the built files.
