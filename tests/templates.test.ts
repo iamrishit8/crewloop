@@ -23,6 +23,11 @@ test('installs the scout only when asked', () => {
   expect(content(scout, { ...config, scout: true })).toContain('model: haiku');
 });
 
+// A real run once used `git add -N` and `git reset`, which unstages the user's work.
+test('tells the orchestrator to leave the Git index alone', () => {
+  expect(content('.claude/skills/crewloop/SKILL.md')).toContain('Never stage, unstage, stash or reset');
+});
+
 // Guards the token budget: these are loaded into users' sessions.
 test('keeps installed prompts small', () => {
   const all = artifacts({ ...config, scout: true });

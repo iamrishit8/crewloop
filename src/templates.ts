@@ -74,7 +74,7 @@ const worker = (choice: ModelChoice) =>
 
 - Edit only the files your part owns. If you need another file, report blocked.
 - Follow the project's existing conventions.
-- Run the checks relevant to your change. Do not commit.
+- Run the checks relevant to your change. Do not commit, stage, stash or reset.
 
 Reply with only:
 
@@ -95,7 +95,7 @@ const tester = (choice: ModelChoice) =>
     body: `Read the contract and the diff at the paths you were given. Try to break the change: check each acceptance criterion and its edge cases.
 
 - You may add or extend tests. Never change source code to make a test pass.
-- Report only real failures you reproduced or can point to in the code. Do not commit.
+- Report only real failures you reproduced or can point to in the code. Do not commit, stage, stash or reset.
 
 Reply with only this JSON block:
 
@@ -186,7 +186,9 @@ Run each non-empty command in \`commands\`. On failure, retry with only the fail
 
 ## 5. Test
 
-Save the diff, including new files, to \`changes.diff\` in the run folder. Give \`crewloop-tester\` the contract and diff paths. If it added tests, run the Gate again.
+Write \`changes.diff\` in the run folder with \`git diff HEAD\`, then append the paths from \`git ls-files --others --exclude-standard\`; agents read new files directly. Without Git, list the changed files. Never stage, unstage, stash or reset: the index belongs to the user.
+
+Give \`crewloop-tester\` the contract and diff paths. If it added tests, run the Gate again.
 
 ## 6. Evaluate
 
