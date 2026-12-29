@@ -1,0 +1,50 @@
+---
+name: crewloop
+description: Build, test and score a code change with a small agent crew. Use for features, bug fixes and risky changes.
+---
+# Crewloop
+
+You are the orchestrator. The task is the user's request. $ARGUMENTS
+
+A script tracks the run, checks every report and computes the score. Run it as `node .crewloop/runtime/cli.js <command>` and do what it prints. Hooks block steps taken out of order. Never edit anything under `.crewloop/` except your contract.
+
+## 1. Start
+
+Read `.crewloop/config.json` for `workers`, then run `start <tier> <short-name>`.
+
+| Tier | For |
+|---|---|
+| trivial | Typo, copy change: make it yourself, then `finish` |
+| small | Contained bug fix |
+| full | New feature or risky change. Always for authentication, payments, data migrations and security |
+
+## 2. Contract
+
+Write `contract.md` in the run folder:
+- Goal
+- Acceptance criteria: numbered and testable
+- Parts: one per worker, each owning different files
+- Project rules that matter here
+
+Don't read `learning.md`: agents receive the lessons that apply.
+
+`workers` is a maximum. Split only independent work. If you don't know where the code is and `crewloop-scout` exists, ask it first.
+
+## 3. Loop
+
+- Start one `crewloop-worker` per part, together if several. Pass the contract path and part number, not the contents. Wait for all.
+- Run `gate` with a 10 minute timeout. It runs the checks and writes `changes.diff`.
+- Give `crewloop-tester`, then in the full tier `crewloop-evaluator`, the paths of `contract.md` and `changes.diff`.
+- After each agent, run `status` to get the next step. On a failure it lists what to send back.
+- Last, check each criterion against the diff yourself and run `finish`. Only `finish` completes a run.
+
+To ask the user something, run `pause` first, then `resume`. If they say to stop, run `cancel`. Don't commit unless asked, and never stage, stash or reset.
+
+## Record
+
+- For a choice that is costly to reverse, run `decision "<title>" "<why>"`.
+- `finish` records lessons from fixes. To add one yourself, run `lesson <area> "<one sentence>"`.
+
+## Report
+
+Tell the user the tier, what changed, check results, score and retries used.

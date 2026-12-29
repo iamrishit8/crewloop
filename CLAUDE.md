@@ -40,4 +40,13 @@ TypeScript (ESM), Node 22.12+, MIT license.
 
 - `npm run check`: lint, type-check, build and test. Run before every commit.
 - `npm test`: build, then test. CLI tests run the built files.
+- This repo uses Crewloop on itself. After changing templates or `src/runtime/`, run `npm run build && node dist/bin.js init --yes` to refresh the installed copy.
 - `node scripts/platform-check/run.mjs`: recheck Claude Code behaviour in real sessions. Uses Claude allowance, so run only when that behaviour is in doubt. Set `CLAUDE_BIN` if `claude` is not on `PATH`.
+
+<!-- crewloop:start -->
+## Crewloop
+
+- For features, bug fixes and risky changes, use the `crewloop` skill before editing code.
+- For typos, copy and other trivial edits, make the change and run the project's checks.
+- `decisions.md` records why, and `learning.md` records past mistakes. Search them when relevant.
+<!-- crewloop:end -->

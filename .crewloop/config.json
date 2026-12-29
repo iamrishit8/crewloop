@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "workers": 3,
+  "scout": false,
+  "profile": "balanced",
+  "passScore": 80,
+  "maxRetries": 3,
+  "commands": {
+    "test": "npm run test",
+    "lint": "npm run lint",
+    "typecheck": "npm run typecheck"
+  },
+  "models": {
+    "scout": {
+      "model": "haiku",
+      "effort": "low"
+    },
+    "worker": {
+      "model": "sonnet",
+      "effort": "medium"
+    },
+    "finalRetry": {
+      "model": "opus",
+      "effort": "high"
+    },
+    "tester": {
+      "model": "sonnet",
+      "effort": "low"
+    },
+    "evaluator": {
+      "model": "opus",
+      "effort": "medium"
+    }
+  }
+}

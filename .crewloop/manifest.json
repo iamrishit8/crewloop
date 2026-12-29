@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "files": {
+    ".crewloop/.gitignore": "ecf461125b406644e892c39db617e6fc3dd4f4109bc635bbb665f1010d1f47ae",
+    ".crewloop/runtime/package.json": "5a065fe7d8eab2a582f428e11c2ea63aaf70607a54f69cfd5c711b5c53d91b32",
+    ".crewloop/runtime/state.js": "2a3e219f8299a83d59aa38376a3db225787c2ec238f901c37e5e08b469df0373",
+    ".crewloop/runtime/rules.js": "6158114eec636ee75a870e5019b8333e5baf9ea81aa23aef858912bbf70dabe1",
+    ".crewloop/runtime/checks.js": "9183643b68da739eaed9569b6cb4c731495abceace58e1ffb95fe42bc7612421",
+    ".crewloop/runtime/memory.js": "f7c4877f9e2ee5211b0c86211e7a47dadb66562227f9cbb1b818723bb072c5ac",
+    ".crewloop/runtime/cli.js": "fa93230b5fc0766e8a3e61f235ad231ebd5c849460f9ef22b7d262760f7a87fa",
+    ".crewloop/runtime/hook.js": "18b4cf5e766db2003c0a77ef6415f5ff74da21de1f5f49d02b1044a4f691503b",
+    ".claude/agents/crewloop-worker.md": "447bd6af948cdd63851aa55d7f92bd45fb143dfbc75b268ed9af9d1a4d0c0407",
+    ".claude/agents/crewloop-tester.md": "fbd9468dd6c8cfaa8b680057997f111356708cd493f7c3993b00235cc5a566fa",
+    ".claude/agents/crewloop-evaluator.md": "410f11479642bee80c606361dfd958b8fcec2d4467e9025d1d6ce6a4cb120af1",
+    ".claude/skills/crewloop/SKILL.md": "728c1bc022052701aed767aabc4a7954ac1086caaa86fb79b83ee89b30f59a0e",
+    "CLAUDE.md": "5cca6ed195dedfbdf1dfa5592a464dabc3ee90452c36ad5c7273e00232758215"
+  }
+}
