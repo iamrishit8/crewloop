@@ -1,0 +1,90 @@
+import { existsSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test } from 'vitest';
+import type { Artifact } from '../src/templates.js';
+import { applyChanges, planChanges } from '../src/writer.js';
+import { project } from './helpers.js';
+
+const block = (text: string): Artifact => ({
+  path: 'CLAUDE.md',
+  kind: 'block',
+  content: `<!-- crewloop:start -->\n${text}\n<!-- crewloop:end -->`,
+});
+const owned = (content: string): Artifact => ({ path: 'a/agent.md', kind: 'owned', content });
+
+function install(root: string, wanted: Artifact[], force = false) {
+  const changes = planChanges(root, wanted, force);
+  applyChanges(root, changes);
+  return changes.map((c) => c.action);
+}
+const read = (root: string, path: string) => readFileSync(join(root, path), 'utf8');
+
+test('adds to an existing CLAUDE.md and updates only its own section', () => {
+  const root = project({ 'CLAUDE.md': '# Mine\n' });
+  install(root, [block('v1')]);
+  writeFileSync(join(root, 'CLAUDE.md'), read(root, 'CLAUDE.md') + 'after\n');
+
+  expect(install(root, [block('v2')])).toEqual(['update']);
+  expect(read(root, 'CLAUDE.md')).toBe(
+    '# Mine\n\n<!-- crewloop:start -->\nv2\n<!-- crewloop:end -->\nafter\n',
+  );
+});
+
+test('keeps Windows line endings and settles after one run', () => {
+  const root = project({ 'CLAUDE.md': '# Mine\r\n' });
+  install(root, [block('a\nb')]);
+  expect(read(root, 'CLAUDE.md')).not.toMatch(/[^\r]\n/);
+  expect(install(root, [block('a\nb')])).toEqual(['unchanged']);
+});
+
+test('keeps user edits unless forced, and backs them up when forced', () => {
+  const root = project();
+  install(root, [owned('v1'), block('v1')]);
+  writeFileSync(join(root, 'a/agent.md'), 'edited');
+  writeFileSync(join(root, 'CLAUDE.md'), read(root, 'CLAUDE.md').replace('v1', 'edited'));
+
+  expect(install(root, [owned('v2'), block('v2')])).toEqual(['keep', 'keep']);
+  // A second run must still see them as edited, not adopt them.
+  expect(install(root, [owned('v2'), block('v2')])).toEqual(['keep', 'keep']);
+  expect(read(root, 'a/agent.md')).toBe('edited');
+
+  expect(install(root, [owned('v2'), block('v2')], true)).toEqual(['update', 'update']);
+  const [stamp] = readdirSync(join(root, '.crewloop/backups'));
+  expect(read(root, `.crewloop/backups/${stamp}/a/agent.md`)).toBe('edited');
+});
+
+test('leaves a same-named file it did not write', () => {
+  const root = project({ 'a/agent.md': 'theirs' });
+  expect(install(root, [owned('ours')])).toEqual(['keep']);
+  expect(read(root, 'a/agent.md')).toBe('theirs');
+});
+
+test('removes a file it no longer needs, but not an edited one', () => {
+  const root = project();
+  install(root, [owned('v1')]);
+  expect(install(root, [])).toEqual(['remove']);
+  expect(existsSync(join(root, 'a/agent.md'))).toBe(false);
+
+  install(root, [owned('v1')]);
+  writeFileSync(join(root, 'a/agent.md'), 'edited');
+  expect(install(root, [])).toEqual(['keep']);
+});
+
+test('ignores manifest paths that leave the project', () => {
+  const outside = project({ 'victim.md': 'x' });
+  const root = project();
+  install(root, []);
+  writeFileSync(
+    join(root, '.crewloop/manifest.json'),
+    JSON.stringify({ files: { [`../${outside.split(/[\\/]/).pop()}/victim.md`]: 'x' } }),
+  );
+  expect(planChanges(root, [])).toEqual([]);
+});
+
+// Creating symlinks needs extra rights on Windows.
+test.skipIf(process.platform === 'win32')('refuses to write through a link out of the project', () => {
+  const outside = project({ 'shared.md': 'shared' });
+  const root = project();
+  symlinkSync(join(outside, 'shared.md'), join(root, 'CLAUDE.md'));
+  expect(() => planChanges(root, [block('v1')])).toThrow('outside the project');
+});
