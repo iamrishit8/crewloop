@@ -41,7 +41,7 @@ The retry limit also applies to the Trivial tier.
 
 ## The contract
 
-A short file written before any code. It contains the goal, testable acceptance criteria, file ownership for each worker, and relevant lessons. Every agent works from it.
+A short file written before any code. It contains the goal, testable acceptance criteria, file ownership for each worker, and the project rules that matter. Every agent works from it.
 
 ## What is enforced
 
@@ -69,6 +69,13 @@ After any fix the gate runs again. The tester and evaluator recheck the failed i
 
 ## Remembering
 
-- A choice that affects future work goes in `decisions.md`.
-- A mistake that could happen again goes in `learning.md`, merged with similar lessons.
-- The next contract includes only the lessons relevant to that task.
+```
+worker fixes a failure → LESSON line → run finishes → learning.md
+learning.md + next contract → matching lessons → given to each agent as it starts
+```
+
+- A choice that is costly to reverse is added with the `decision` command.
+- Lessons are kept only from fixes made after a failure, in runs that finished. Within one run, the last lesson per area wins.
+- Similar lessons are merged and counted. The file holds 40; the least repeated, oldest one goes first.
+- A starting worker, tester or evaluator gets at most five lessons that share words with the contract or the current failures.
+- `lesson` records one by hand.

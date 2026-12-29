@@ -84,3 +84,15 @@ Not checked: interactive sessions, real sessions on Windows or Linux, the `effor
 
 ## 024: Enforcement has limits
 2026-12-29. A model can cancel a run, and after three stalled stops the session ends with the run paused. Never trapping the user matters more than forcing completion. Real runs showed both the blocking and the pause working.
+
+## 025: Hooks supply lessons to agents
+2026-12-29. `SubagentStart` adds matching lessons to each agent, so the orchestrator never reads `learning.md`. Matching is by shared words: it costs no tokens but can miss a lesson phrased differently.
+
+## 026: Only proven fixes become lessons
+2026-12-29. A lesson needs a failure, a fix and a finished run. A real run recorded two conflicting lessons because its first fix was wrong, so only the last one per area is now kept. Conflicts across runs are still possible.
+
+## 027: Users exclude `.crewloop/` from their own linters
+2026-12-29. Installing on this repo showed that linters check the copied scripts. A file cannot reliably exempt itself, so `init` says so and `doctor` will check.
+
+## 028: Commit the installed copy in this repo
+2026-12-29. We use Crewloop as a user would, so `.claude/` and `.crewloop/` are committed. Refresh them with `init` after changing templates or runtime code.

@@ -12,8 +12,8 @@
 | 1 | CLI skeleton and platform checks | Done |
 | 2 | Setup wizard and agent templates | Done |
 | 3 | Enforced workflow loop | Done |
-| 4 | Project memory | Next |
-| 5 | Token measurement and tuning | |
+| 4 | Project memory | Done |
+| 5 | Token measurement and tuning | Next |
 | 6 | Safe update and uninstall | |
 | 7 | Public release | |
 
@@ -138,11 +138,11 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 
 ## Phase 4: Project memory
 
-- [ ] Standard format for decisions and lessons
-- [ ] Record a lesson only when a failure taught something reusable
-- [ ] Deduplicate `learning.md` and cap its size
-- [ ] Give each agent only the lessons relevant to its task
-- [ ] Use Crewloop to build Crewloop from here on
+- [x] Standard format for decisions and lessons
+- [x] Record a lesson only when a failure taught something reusable
+- [x] Deduplicate `learning.md` and cap its size
+- [x] Give each agent only the lessons relevant to its task
+- [x] Use Crewloop to build Crewloop from here on
 
 **Exit:** a lesson from one run is supplied to a later related run, and `learning.md` stays under its cap.
 
@@ -161,7 +161,7 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 ## Phase 6: Safe lifecycle
 
 - [ ] `crewloop update` that keeps user edits
-- [ ] `crewloop doctor` that finds broken or outdated setups
+- [ ] `crewloop doctor` that finds broken or outdated setups, including linters or formatters that check `.crewloop/`
 - [ ] `crewloop config` to change agents and models
 - [ ] `crewloop uninstall` that removes only what we added
 

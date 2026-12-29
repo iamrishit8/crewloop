@@ -1,6 +1,6 @@
 # Architecture
 
-The installer and the enforced loop exist. Project memory is still guided by prompts only.
+The installer, the enforced loop and project memory exist. Token statistics and the update and uninstall commands don't yet.
 
 ## Overview
 
@@ -43,7 +43,8 @@ npx crewloop init
 | `runtime/rules.js` | Scoring, retries and the next step | No |
 | `runtime/checks.js` | Gate, diff and tree fingerprint | No |
 | `runtime/state.js` | Run state and locking | No |
-| Memory files | Store decisions and lessons | Read selectively |
+| `runtime/memory.js` | Record, merge, cap and select lessons; append decisions | No |
+| Memory files | Store decisions and lessons | Only matching lessons reach agents |
 
 The runtime is written in `src/runtime/`, compiled, and copied into `.crewloop/runtime/`. It imports only Node built-ins.
 
