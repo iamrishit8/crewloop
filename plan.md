@@ -8,8 +8,8 @@
 
 | Phase | Delivers | Status |
 |---|---|---|
-| 0 | Project docs and rules | Done locally, not pushed |
-| 1 | CLI skeleton and platform checks | Next |
+| 0 | Project docs and rules | Done |
+| 1 | CLI skeleton and platform checks | In progress |
 | 2 | Setup wizard and agent templates | |
 | 3 | Enforced workflow loop | |
 | 4 | Project memory | |
@@ -99,7 +99,7 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 - [x] Confirm the needed Claude Code features are documented
 - [x] Write `plan.md`, `CLAUDE.md`, `decisions.md`, `architecture.md`, `flow.md`
 - [x] Turn off Claude attribution for this repo
-- [ ] Connect the GitHub repo and push
+- [x] Connect the GitHub repo and push
 
 ## Phase 1: CLI skeleton and platform checks
 
