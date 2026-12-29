@@ -57,3 +57,12 @@ Not checked: interactive sessions, real sessions on Windows or Linux, the `effor
 
 ## 015: Use TypeScript 6 and Node 22.12+
 2026-12-29. The lint tooling does not support TypeScript 7 yet. Commander requires Node 22.12.
+
+## 016: Merge `settings.json` when hooks arrive
+2026-12-29. Its only use is installing hooks, so the merge moves to Phase 3. This replaces part of the Phase 2 plan.
+
+## 017: Track ownership with a manifest
+2026-12-29. A stored hash of each written file tells our unchanged files from user edits. `config.json` is the exception: it holds the wizard's answers and is rewritten to match them.
+
+## 018: Never touch the Git index
+2026-12-29. A real run saved the diff with `git add -N` and `git reset`, which would unstage the user's work. The skill now names read-only commands, and a test guards the rule.

@@ -10,8 +10,8 @@
 |---|---|---|
 | 0 | Project docs and rules | Done |
 | 1 | CLI skeleton and platform checks | Done |
-| 2 | Setup wizard and agent templates | Next |
-| 3 | Enforced workflow loop | |
+| 2 | Setup wizard and agent templates | Done |
+| 3 | Enforced workflow loop | Next |
 | 4 | Project memory | |
 | 5 | Token measurement and tuning | |
 | 6 | Safe update and uninstall | |
@@ -32,7 +32,7 @@ The orchestrator is the user's main Claude Code session. It picks the smallest t
 |---|---|---|
 | Trivial | Typo, copy change | Main session + gate |
 | Small | Contained bug fix | 1 worker + gate + tester |
-| Full | New feature, risky change | 1 to 3 workers + gate + tester + evaluator + final check |
+| Full | New feature, risky change | Up to the configured workers (default 3, at most 5) + gate + tester + evaluator + final check |
 
 Changes to authentication, payments, data migrations or security always use Full.
 
@@ -114,17 +114,18 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 
 ## Phase 2: Setup wizard and templates
 
-- [ ] Detect stack, package manager, and test, lint and type-check commands
-- [ ] Wizard: maximum workers, optional agents, model profile, pass score, retry limit
-- [ ] `--yes` for defaults and `--dry-run` to preview changes
-- [ ] Agent, skill and document templates
-- [ ] Safe writer: merge `CLAUDE.md` and `settings.json`, never silently overwrite
-- [ ] Tests for empty, existing and already-configured projects
+- [x] Detect stack, package manager, and test, lint and type-check commands
+- [x] Wizard: maximum workers, optional agents, model profile, pass score, retry limit
+- [x] `--yes` for defaults and `--dry-run` to preview changes
+- [x] Agent, skill and document templates
+- [x] Safe writer: merge `CLAUDE.md`, never silently overwrite (`settings.json` moved to Phase 3)
+- [x] Tests for empty, existing and already-configured projects
 
 **Exit:** init works in a new and an existing project, running it twice changes nothing, and Claude Code loads the agents.
 
 ## Phase 3: Enforced workflow loop
 
+- [ ] Install the hook script and merge its hooks into `.claude/settings.json`
 - [ ] Run state: tier, stage, retries, contract, results
 - [ ] Gate that runs project commands and returns only failures
 - [ ] Report validation and score calculation, reading both report paths (decisions 012 and 013)

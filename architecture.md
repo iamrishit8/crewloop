@@ -1,6 +1,6 @@
 # Architecture
 
-Planned design. So far only the CLI entry point exists (`src/bin.ts`, `src/cli.ts`); each phase updates this file.
+The installer and the workflow prompts exist. The hook script, state and enforcement are planned for Phase 3, so the workflow is currently guided by prompts only.
 
 ## Overview
 
@@ -18,14 +18,15 @@ npx crewloop init
 
 ## Installer
 
-| Component | Responsibility |
-|---|---|
-| Commands | Parse input and report results |
-| Detector | Find the stack and its check commands |
-| Wizard | Turn answers into a config |
-| Templates | Turn a config into file contents |
-| Writer | Preview, merge, write and track files |
-| Claude Code adapter | Own all platform-specific formats |
+| Component | File | Responsibility |
+|---|---|---|
+| Commands | `src/cli.ts`, `src/bin.ts` | Parse input and report errors |
+| Init | `src/init.ts` | Run detect, ask, plan, confirm, write |
+| Detector | `src/detect.ts` | Find the stack and its check commands |
+| Config | `src/config.ts` | Defaults, model profiles, validation |
+| Wizard | `src/wizard.ts` | Turn answers into a config |
+| Templates | `src/templates.ts` | All installed text and Claude Code formats |
+| Writer | `src/writer.ts` | Plan, merge, write and track files |
 
 ## Installed workflow
 
@@ -46,5 +47,7 @@ npx crewloop init
 - Only the hook script changes run state. Agents report results; they don't declare a run passed.
 - Agents exchange file paths and short reports, not full transcripts.
 - The hook script reads a report from the handback call when present, and from the final message otherwise.
-- The writer records what it created, so update and uninstall can leave user content alone.
+- `.crewloop/manifest.json` records a hash of what the writer wrote. A file that no longer matches was edited by the user and is left alone.
+- The writer refuses paths that resolve outside the project.
+- Agents never change the Git index.
 - Project check commands come from the user's config, and the user confirms them during setup.

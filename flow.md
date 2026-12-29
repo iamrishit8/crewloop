@@ -1,6 +1,6 @@
 # Flow
 
-Planned behaviour. Each phase updates this file.
+Installing works as described. Running a task follows these steps by instruction; code enforces them from Phase 3.
 
 ## Installing
 
@@ -9,6 +9,8 @@ Planned behaviour. Each phase updates this file.
 3. The user chooses workers, optional agents, a model profile and limits, or accepts the defaults.
 4. Crewloop shows the files it will create or change.
 5. After confirmation, it writes them and records what it added.
+
+Running `init` again uses the saved config as its defaults. Files you edited are kept unless you pass `--force`, which backs them up first. Turning off an optional agent removes its file if you haven't edited it.
 
 ## Running a task
 
