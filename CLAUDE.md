@@ -39,3 +39,4 @@ TypeScript (ESM), Node 22.12+, MIT license.
 
 - `npm run check`: lint, type-check, build and test. Run before every commit.
 - `npm test`: build, then test. CLI tests run the built files.
+- `node scripts/platform-check/run.mjs`: recheck Claude Code behaviour in real sessions. Uses Claude allowance, so run only when that behaviour is in doubt. Set `CLAUDE_BIN` if `claude` is not on `PATH`.
