@@ -97,13 +97,14 @@ function finish(): void {
 /** Saves what the fixes taught, now that they have passed. */
 function remember(run: Run): void {
   if (!run.retries) return;
-  const saved = locked(root, () =>
-    (run.lessons ?? []).filter((raw) => {
-      const [, area = 'general', text = raw] = /^\[([^\]]+)\]\s*(.+)$/.exec(raw) ?? [];
-      return addLesson(root, area, text);
-    }),
-  );
-  if (saved.length) console.log(`Recorded in learning.md:\n${saved.map((l) => `- ${l}`).join('\n')}`);
+  // A later fix in the same area supersedes an earlier one that didn't hold.
+  const latest = new Map<string, string>();
+  for (const raw of run.lessons ?? []) {
+    const [, area = 'general', text = raw] = /^\[([^\]]+)\]\s*(.+)$/.exec(raw) ?? [];
+    latest.set(area.toLowerCase(), text);
+  }
+  const saved = locked(root, () => [...latest].filter(([area, text]) => addLesson(root, area, text)));
+  if (saved.length) console.log(`Recorded in learning.md:\n${saved.map(([area, text]) => `- [${area}] ${text}`).join('\n')}`);
   else console.log('If a failure taught something reusable, record it: lesson <area> "<one sentence>"');
 }
 

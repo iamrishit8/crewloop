@@ -221,3 +221,20 @@ test('keeps no lesson from a run that passed first time', () => {
   t.cli('finish');
   expect(readFileSync(join(t.root, 'learning.md'), 'utf8')).not.toContain('guessed advice');
 });
+
+test("keeps only the last lesson a run learned about one area", () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  for (const [i, lesson] of ['first try', 'what really works'].entries()) {
+    t.work(`BUG ${i}\n`);
+    t.cli('gate');
+    writeFileSync(join(t.root, 'code.js'), `export const value = ${i + 2};\n`);
+    t.agent('worker', `STATUS: done\nLESSON: [money] ${lesson}`);
+  }
+  t.cli('gate');
+  t.agent('tester', passing);
+  t.cli('finish');
+  const lessons = readFileSync(join(t.root, 'learning.md'), 'utf8');
+  expect(lessons).toContain('what really works');
+  expect(lessons).not.toContain('first try');
+});
