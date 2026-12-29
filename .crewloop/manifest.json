@@ -7,7 +7,7 @@
     ".crewloop/runtime/rules.js": "6158114eec636ee75a870e5019b8333e5baf9ea81aa23aef858912bbf70dabe1",
     ".crewloop/runtime/checks.js": "9183643b68da739eaed9569b6cb4c731495abceace58e1ffb95fe42bc7612421",
     ".crewloop/runtime/memory.js": "f7c4877f9e2ee5211b0c86211e7a47dadb66562227f9cbb1b818723bb072c5ac",
-    ".crewloop/runtime/cli.js": "fa93230b5fc0766e8a3e61f235ad231ebd5c849460f9ef22b7d262760f7a87fa",
+    ".crewloop/runtime/cli.js": "a17869151ef6124e7fffcc6dd1700ff7db3520e8f95ab9f477c3d214d9ac19ea",
     ".crewloop/runtime/hook.js": "18b4cf5e766db2003c0a77ef6415f5ff74da21de1f5f49d02b1044a4f691503b",
     ".claude/agents/crewloop-worker.md": "447bd6af948cdd63851aa55d7f92bd45fb143dfbc75b268ed9af9d1a4d0c0407",
     ".claude/agents/crewloop-tester.md": "fbd9468dd6c8cfaa8b680057997f111356708cd493f7c3993b00235cc5a566fa",

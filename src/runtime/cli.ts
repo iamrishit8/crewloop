@@ -31,6 +31,9 @@ function update(run: Run, change: (fresh: Run) => void): Run {
   });
 }
 
+const summary = (run: Run) =>
+  `${run.id}: ${run.status}, retries ${run.retries}${run.score === undefined ? '' : `, score ${run.score}`}`;
+
 const next = (run: Run) => console.log(nextStep(run, loadSettings(root), fingerprint(root)));
 
 function start([tier, name = 'task']: string[]): void {
@@ -122,8 +125,10 @@ const commands: Record<string, () => void> = {
   lesson: () => record('lesson', args),
   decision: () => record('decision', args),
   status: () => {
+    const last = currentRun(root, session);
+    if (last && !isOpen(last)) console.log(summary(last));
     const run = open();
-    console.log(`${run.id}: ${run.status}, retries ${run.retries}${run.score === undefined ? '' : `, score ${run.score}`}`);
+    console.log(summary(run));
     next(run);
   },
   pause: () => next(update(open(), (r) => void (r.status = 'paused'))),

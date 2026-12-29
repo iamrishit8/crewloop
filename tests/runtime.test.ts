@@ -238,3 +238,20 @@ test("keeps only the last lesson a run learned about one area", () => {
   expect(lessons).toContain('what really works');
   expect(lessons).not.toContain('first try');
 });
+
+test('status reports the last run when none is open', () => {
+  const t = setup();
+  const none = 'No open run. Start one with:';
+  expect(t.cli('status').startsWith(none)).toBe(true);
+  t.cli('start', 'full', 'demo');
+  const { id } = t.state();
+  t.work('export const value = 2;\n');
+  t.cli('gate');
+  t.agent('tester', passing);
+  t.agent('evaluator', ratings(90));
+  t.cli('finish');
+  expect(t.cli('status')).toContain(`${id}: done, retries 0, score 90\n${none}`);
+  t.cli('start', 'small', 'next');
+  t.cli('cancel');
+  expect(t.cli('status')).toMatch(new RegExp(`-next: cancelled, retries 0\n${none}`));
+});
