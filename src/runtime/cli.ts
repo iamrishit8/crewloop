@@ -1,0 +1,111 @@
+/** Commands the orchestrator runs: node .crewloop/runtime/cli.js <command> */
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { fingerprint, runGate, writeDiff } from './checks.js';
+import { fail, missing, nextStep } from './rules.js';
+import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, save, type Run, type Tier } from './state.js';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const session = process.env.CLAUDE_CODE_SESSION_ID ?? '';
+const [command, ...args] = process.argv.slice(2);
+
+function open(): Run {
+  const run = currentRun(root, session);
+  if (!run || !isOpen(run)) stop('No open run. Start one with: start <trivial|small|full> <name>');
+  return run;
+}
+
+function stop(message: string): never {
+  console.log(message);
+  process.exit(1);
+}
+
+function update(run: Run, change: (fresh: Run) => void): Run {
+  return locked(root, () => {
+    const fresh = allRuns(root).find((r) => r.id === run.id) ?? run;
+    change(fresh);
+    fresh.stalls = 0;
+    save(root, fresh);
+    return fresh;
+  });
+}
+
+const next = (run: Run) => console.log(nextStep(run, loadSettings(root), fingerprint(root)));
+
+function start([tier, name = 'task']: string[]): void {
+  if (tier !== 'trivial' && tier !== 'small' && tier !== 'full') stop('Tier must be trivial, small or full.');
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'task';
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+  const run: Run = {
+    id: `${stamp}-${slug}`, tier: tier as Tier, status: 'active', session, created: Date.now(),
+    retries: 0, passed: {}, failures: [], awaitingFix: false, stalls: 0, rejected: {},
+  };
+  locked(root, () => {
+    for (const old of allRuns(root)) {
+      if (isOpen(old) && old.session === session) save(root, { ...old, status: 'cancelled' });
+    }
+    save(root, run);
+  });
+  console.log(`Run folder: ${relative(root, runDir(root, run.id)).replaceAll('\\', '/')}`);
+  if (tier === 'trivial') console.log('Make the change, then run: node .crewloop/runtime/cli.js finish');
+  else console.log('Write contract.md in that folder, then start crewloop-worker.');
+}
+
+/** Runs the project's checks and records the result. */
+function gate(run: Run): Run {
+  const settings = loadSettings(root);
+  const before = fingerprint(root);
+  const { failure, ran } = runGate(root, settings.commands);
+  const after = fingerprint(root);
+  return update(run, (fresh) => {
+    // Checks may write files of their own; that doesn't undo stages that already passed.
+    for (const stage of ['test', 'evaluate'] as const) {
+      if (before && fresh.passed[stage] === before) fresh.passed[stage] = after;
+    }
+    if (failure) {
+      console.log(failure);
+      fail(fresh, settings, [failure]);
+      return;
+    }
+    console.log(ran.length ? `Gate passed: ${ran.join(', ')}.` : 'No check commands configured; gate passed.');
+    fresh.passed.gate = after;
+    fresh.awaitingFix = false;
+    writeDiff(root, join(runDir(root, fresh.id), 'changes.diff'));
+  });
+}
+
+function finish(): void {
+  let run = open();
+  if (run.status === 'paused') stop('The run is paused. Resume it first.');
+  const before = missing(run, fingerprint(root)).filter((stage) => stage !== 'gate');
+  if (before.length || run.awaitingFix) {
+    next(run);
+    process.exit(1);
+  }
+  run = gate(run);
+  if (missing(run, fingerprint(root)).length) {
+    next(run);
+    process.exit(1);
+  }
+  run = update(run, (fresh) => void (fresh.status = 'done'));
+  const score = run.score === undefined ? '' : `, score ${run.score}`;
+  console.log(`Run complete: ${run.tier} tier, ${run.retries} retries${score}.`);
+}
+
+const commands: Record<string, () => void> = {
+  start: () => start(args),
+  gate: () => next(gate(open())),
+  finish,
+  status: () => {
+    const run = open();
+    console.log(`${run.id}: ${run.status}, retries ${run.retries}${run.score === undefined ? '' : `, score ${run.score}`}`);
+    next(run);
+  },
+  pause: () => next(update(open(), (r) => void (r.status = 'paused'))),
+  resume: () => next(update(open(), (r) => void (r.status = 'active'))),
+  cancel: () => next(update(open(), (r) => void (r.status = 'cancelled'))),
+};
+
+const handler = commands[command ?? ''];
+if (!handler) stop(`Commands: ${Object.keys(commands).join(', ')}`);
+handler();

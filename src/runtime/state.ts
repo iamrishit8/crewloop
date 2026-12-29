@@ -1,0 +1,93 @@
+/**
+ * Run state on disk. This folder is copied into users' projects, so it may import
+ * only Node built-ins and its own files.
+ */
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+export type Tier = 'trivial' | 'small' | 'full';
+export type Stage = 'build' | 'gate' | 'test' | 'evaluate';
+export type Status = 'active' | 'paused' | 'done' | 'escalated' | 'cancelled';
+
+export interface Run {
+  id: string;
+  tier: Tier;
+  status: Status;
+  session: string;
+  created: number;
+  retries: number;
+  /** Passed stages, each with the working-tree fingerprint it passed on. */
+  passed: Partial<Record<Stage, string>>;
+  /** What the last failure was, to send back to a worker. */
+  failures: string[];
+  /** Set once a failure is counted, until a worker builds again. */
+  awaitingFix: boolean;
+  score?: number;
+  /** Consecutive blocked stops with no progress, so a user is never trapped. */
+  stalls: number;
+  /** Rejected reports per agent ID. */
+  rejected: Record<string, number>;
+}
+
+export interface Settings {
+  passScore: number;
+  maxRetries: number;
+  commands: Record<string, string>;
+  models: { finalRetry: { model: string; effort: string } };
+}
+
+export const runsDir = (root: string) => join(root, '.crewloop', 'runs');
+export const runDir = (root: string, id: string) => join(runsDir(root), id);
+
+export function loadSettings(root: string): Settings {
+  return JSON.parse(readFileSync(join(root, '.crewloop', 'config.json'), 'utf8')) as Settings;
+}
+
+export function save(root: string, run: Run): void {
+  const file = join(runDir(root, run.id), 'state.json');
+  mkdirSync(runDir(root, run.id), { recursive: true });
+  writeFileSync(`${file}.tmp`, JSON.stringify(run, null, 2));
+  renameSync(`${file}.tmp`, file);
+}
+
+export function allRuns(root: string): Run[] {
+  if (!existsSync(runsDir(root))) return [];
+  return readdirSync(runsDir(root))
+    .flatMap((id) => {
+      try {
+        return [JSON.parse(readFileSync(join(runDir(root, id), 'state.json'), 'utf8')) as Run];
+      } catch {
+        return [];
+      }
+    })
+    .sort((a, b) => b.created - a.created);
+}
+
+export const isOpen = (run: Run) => run.status === 'active' || run.status === 'paused';
+
+/** The newest run belonging to this chat. Without a session ID, the newest of all. */
+export function currentRun(root: string, session: string): Run | undefined {
+  return allRuns(root).find((run) => !session || !run.session || run.session === session);
+}
+
+/** Parallel workers finish at the same moment, so updates take a lock. */
+export function locked<T>(root: string, work: () => T): T {
+  const lock = join(runsDir(root), '.lock');
+  mkdirSync(runsDir(root), { recursive: true });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch (error) {
+      if (attempt > 200) throw error;
+      // A crashed process leaves the lock behind.
+      if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs > 10_000) rmSync(lock, { recursive: true, force: true });
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+  try {
+    return work();
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
