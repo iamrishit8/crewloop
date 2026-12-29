@@ -1,0 +1,109 @@
+# crewloop
+
+A self-checking agent crew for [Claude Code](https://claude.com/claude-code). Workers build, a tester tries to break it, an evaluator scores it, and failures go back until the work passes.
+
+It runs inside your own Claude Code chat. No API key and no separate service.
+
+> **Early release.** The loop has been tried on small tasks on macOS. Its token cost has not yet been benchmarked against a plain Claude Code session.
+
+## Quick start
+
+In your project folder:
+
+```bash
+npx crewloop init
+```
+
+Restart Claude Code, then:
+
+```
+/crewloop Add rate limiting to the login endpoint
+```
+
+Needs Node 22.12+ and Claude Code 2.1.292 or later.
+
+## How it works
+
+```
+Request → pick a tier → write acceptance criteria
+        → Workers → Gate → Tester → Evaluator → Done
+              ↑________|______|_________|   failures only, up to 3 retries
+```
+
+| Tier | For | What runs |
+|---|---|---|
+| Trivial | Typo, copy change | Your session and the gate |
+| Small | Contained bug fix | 1 worker, gate, tester |
+| Full | Feature or risky change | Workers, gate, tester, evaluator |
+
+The **gate** is your own type-check, lint and test commands, run by a script.
+
+## What is enforced
+
+Hooks and scripts, not just prompts:
+
+- Testing can't start before the gate passes, and evaluation can't start before testing passes.
+- The score is calculated by code. The default pass mark is 80, and any unmet criterion or critical issue fails.
+- Changing code after a stage passed makes that stage run again (Git projects).
+- A run isn't complete until every stage for its tier has passed.
+- After the retry limit, you take over.
+
+It guards against skipped steps, not against a model that deliberately cancels a run. After three blocked stops with no progress, the run pauses so you are never stuck.
+
+## Built to save tokens
+
+| Role | Balanced | Economy | Quality |
+|---|---|---|---|
+| Worker | Sonnet | Sonnet | Opus |
+| Tester | Sonnet | Haiku | Sonnet |
+| Evaluator | Opus | Sonnet | Opus |
+| Last retry | Opus | Opus | Opus |
+
+The orchestrator is your session's own model. Scripts run checks, count retries and add up scores. Agents exchange file paths and short reports.
+
+More agents can still cost more than one session, especially on small tasks.
+
+## Project memory
+
+- `decisions.md`: choices that are costly to reverse.
+- `learning.md`: lessons from fixes that passed. Repeats are merged, it holds 40, and each agent gets at most five that match its task.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `npx crewloop init` | Set up or reconfigure |
+| `npx crewloop init --yes` | Accept the defaults |
+| `npx crewloop init --dry-run` | Show changes, write nothing |
+| `npx crewloop init --force` | Replace files you edited, keeping a backup |
+| `/crewloop <task>` | Run a task in Claude Code |
+
+## What gets installed
+
+```
+CLAUDE.md                    a short marked section; your content is kept
+decisions.md, learning.md    created if missing
+.claude/settings.json        hooks, merged with yours
+.claude/agents/crewloop-*    worker, tester, evaluator, optional scout
+.claude/skills/crewloop/     how to run a task
+.crewloop/                   config and scripts
+```
+
+Your edited files are never overwritten without `--force`. If your linter or formatter checks `.crewloop/`, add it to the ignore list.
+
+## Removing it
+
+There is no uninstall command yet. Delete `.crewloop/`, `.claude/skills/crewloop/` and `.claude/agents/crewloop-*`, then remove the Crewloop section from `CLAUDE.md` and the hooks that mention `.crewloop` from `.claude/settings.json`.
+
+## Development
+
+```bash
+npm install
+npm run check
+```
+
+See [architecture.md](https://github.com/iamrishit8/crewloop/blob/main/architecture.md) and [flow.md](https://github.com/iamrishit8/crewloop/blob/main/flow.md).
+
+## License
+
+MIT

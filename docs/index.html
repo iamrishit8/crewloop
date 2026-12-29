@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crewloop: a self-checking agent crew for Claude Code</title>
+<meta name="description" content="Workers build, a tester tries to break it, an evaluator scores it, and failures go back until the work passes.">
+<style>
+:root{--bg:#fbfaf8;--card:#fff;--text:#1c1b19;--muted:#66625b;--line:#e4e0d8;--accent:#b4501f;--code:#f2efe9}
+@media(prefers-color-scheme:dark){:root{--bg:#141311;--card:#1d1b18;--text:#ece9e3;--muted:#a39e94;--line:#34312b;--accent:#f08a50;--code:#24221e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:860px;margin:0 auto;padding:0 20px 64px}
+header{padding:72px 0 24px}
+h1{font-size:clamp(2.4rem,8vw,3.8rem);line-height:1.05;margin:0 0 16px;letter-spacing:-.03em}
+h1 span{color:var(--accent)}
+h2{font-size:1.45rem;margin:56px 0 12px;letter-spacing:-.01em}
+.lead{font-size:1.2rem;color:var(--muted);max-width:620px;margin:0 0 24px}
+pre,code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}
+code{background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:var(--code);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto}
+pre code{background:none;padding:0}
+.note{border-left:3px solid var(--accent);padding:4px 0 4px 14px;color:var(--muted)}
+.flow{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;list-style:none;padding:0;counter-reset:s}
+.flow li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;counter-increment:s}
+.flow li::before{content:counter(s);color:var(--accent);font-weight:700}
+.flow b{display:block}
+.flow small{color:var(--muted);display:block;line-height:1.45}
+.back{color:var(--accent);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:420px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:.85rem}
+a{color:var(--accent)}
+@media(max-width:600px){.flow{grid-template-columns:1fr 1fr}}
+footer{margin-top:56px;border-top:1px solid var(--line);padding-top:20px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>crew<span>loop</span></h1>
+  <p class="lead">A self-checking agent crew for Claude Code. Workers build, a tester tries to break it, an evaluator scores it, and failures go back until the work passes.</p>
+  <pre><code>npx crewloop init</code></pre>
+  <p class="note">Early release, not yet on npm. It runs inside your own Claude Code chat, with no API key.</p>
+</header>
+
+<h2>The loop</h2>
+<ol class="flow">
+  <li><b>Plan</b><small>Your session picks a tier and writes acceptance criteria.</small></li>
+  <li><b>Build</b><small>Up to 5 workers, each owning different files.</small></li>
+  <li><b>Gate</b><small>Your type-check, lint and tests, run by a script.</small></li>
+  <li><b>Test</b><small>A tester adds tests and looks for bugs.</small></li>
+  <li><b>Evaluate</b><small>A read-only agent scores the change.</small></li>
+  <li><b>Finish</b><small>A final check, then the run is complete.</small></li>
+</ol>
+<p><span class="back">&#8634; Any failure goes back to a worker</span>, with only the failed items. After 3 retries, you take over.</p>
+
+<h2>The crew fits the task</h2>
+<div class="scroll"><table>
+<tr><th>Tier</th><th>For</th><th>What runs</th></tr>
+<tr><td>Trivial</td><td>Typo, copy change</td><td>Your session and the gate</td></tr>
+<tr><td>Small</td><td>Contained bug fix</td><td>1 worker, gate, tester</td></tr>
+<tr><td>Full</td><td>Feature or risky change</td><td>Workers, gate, tester, evaluator</td></tr>
+</table></div>
+
+<h2>Enforced, not just requested</h2>
+<p>Instructions can be skipped, so hooks and scripts hold the line:</p>
+<ul>
+  <li>Testing can't start before the gate passes, or evaluation before testing.</li>
+  <li>Code calculates the score. 80 passes by default, and a critical issue always fails.</li>
+  <li>Edit code after a stage passed, and it runs again (Git projects).</li>
+  <li>A run isn't complete until every stage for its tier has passed.</li>
+</ul>
+<p class="note">It guards against skipped steps, not against a model that deliberately cancels a run. A stalled run pauses, so you are never stuck.</p>
+
+<h2>The right model for each job</h2>
+<div class="scroll"><table>
+<tr><th>Role</th><th>Balanced</th><th>Economy</th><th>Quality</th></tr>
+<tr><td>Worker</td><td>Sonnet</td><td>Sonnet</td><td>Opus</td></tr>
+<tr><td>Tester</td><td>Sonnet</td><td>Haiku</td><td>Sonnet</td></tr>
+<tr><td>Evaluator</td><td>Opus</td><td>Sonnet</td><td>Opus</td></tr>
+<tr><td>Last retry</td><td>Opus</td><td>Opus</td><td>Opus</td></tr>
+</table></div>
+<p>Scripts do the mechanical work, and agents pass file paths instead of pasting files. Savings are <strong>not yet benchmarked</strong>: several agents can cost more than one session.</p>
+
+<h2>It remembers</h2>
+<p><code>decisions.md</code> records why. <code>learning.md</code> keeps lessons from fixes that passed: repeats are merged, it holds 40, and each agent gets at most five that match its task.</p>
+
+<h2>Get started</h2>
+<p>Needs Node 22.12+ and Claude Code 2.1.292 or later. In your project:</p>
+<pre><code>npx crewloop init</code></pre>
+<p>Answer a few questions, restart Claude Code, then:</p>
+<pre><code>/crewloop Add rate limiting to the login endpoint</code></pre>
+<p>Your existing files are merged, not replaced. Preview with <code>--dry-run</code>.</p>
+
+<footer>MIT license &middot; <a href="https://github.com/iamrishit8/crewloop">Source on GitHub</a></footer>
+</main>
+</body>
+</html>
