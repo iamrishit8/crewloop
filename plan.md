@@ -18,11 +18,12 @@
 | 7 | Reliable runs on real projects | Next |
 | 8 | Stronger enforcement | |
 | 9 | Lower cost | |
-| 10 | Claude Code plugin | |
-| 11 | Measurement and tuning (uses Claude allowance) | |
-| 12 | Manual checks and release (needs the owner) | |
+| 10 | Autonomous mode | |
+| 11 | Claude Code plugin | |
+| 12 | Measurement and tuning (uses Claude allowance) | |
+| 13 | Manual checks and release (needs the owner) | |
 
-Phases 7 to 10 are built and tested with scripts, without waiting for the owner. Everything that needs a person or a large amount of Claude allowance is in phases 11 and 12.
+Phases 7 to 11 are built and tested with scripts, without waiting for the owner. Everything that needs a person or a large amount of Claude allowance is in phases 12 and 13.
 
 ## Default workflow
 
@@ -59,7 +60,7 @@ This is a design constraint for every phase.
 | Tester | Sonnet | Low | Writes missing tests and probes edge cases |
 | Evaluator | Opus | Medium | Hard judgement, but small input and output |
 
-The wizard also offers **Economy** (Haiku tester, Sonnet evaluator) and **Quality** (Opus workers). We use model aliases, so projects follow new releases. Phase 11 tunes these starting choices.
+The wizard also offers **Economy** (Haiku tester, Sonnet evaluator) and **Quality** (Opus workers). We use model aliases, so projects follow new releases. Phase 12 tunes these starting choices.
 
 ### Rules
 
@@ -162,7 +163,7 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 
 **Main metric:** tokens and cost per *accepted* task, so cheap failures don't look efficient.
 
-**Exit:** routing costs less than running every agent on the top model, with no drop in pass rate. Results are published, including where a plain session wins. Met: see `benchmark.md`. Tuning moved to Phase 11.
+**Exit:** routing costs less than running every agent on the top model, with no drop in pass rate. Results are published, including where a plain session wins. Met: see `benchmark.md`. Tuning moved to Phase 12.
 
 ## Phase 6: Safe lifecycle
 
@@ -198,9 +199,24 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 - [ ] Fewer orchestration turns: scripts hand over the next step, so `status` isn't needed after every agent
 - [ ] Token budget per run: pause and ask the user when it is exceeded. First decide how to count tokens, since decision 030 keeps transcripts out of the installed workflow
 
-**Exit:** all three work in automated tests, and installed prompts stay within their size limit. Savings are measured in Phase 11, and none are claimed before then.
+**Exit:** all three work in automated tests, and installed prompts stay within their size limit. Savings are measured in Phase 12, and none are claimed before then.
 
-## Phase 10: Claude Code plugin
+## Phase 10: Autonomous mode
+
+Crewloop works through a list of tasks by itself. A script starts a new `claude -p` session for each task, so no task inherits a long context (decision 033). Needs the token budget from Phase 9.
+
+- [ ] Check the current docs: permissions for unattended runs, reading context size from a headless session, and whether the usage percentage can be read there at all
+- [ ] Task list: turn a goal into small tasks that the user approves before anything runs
+- [ ] Runner script: one session per task, each running the normal Crewloop loop, committing on its own branch
+- [ ] Handoff file: what is done, what was learned and what is next, passed to each new session
+- [ ] Context limit: if a task reaches the configured share of the context window (default 35%), write the handoff and continue it in a new session
+- [ ] Controls: `pause` stops after the current step, `stop` after the current task, `resume` continues, `cancel` ends now
+- [ ] Limits: maximum tasks, stop after repeated failures, and permissions the user granted in advance. It never runs without a limit
+- [ ] Usage: when the limit is reached, wait for the reset and continue. Stop at a chosen percentage only if it can be read reliably
+
+**Exit:** with a stand-in for `claude`, automated tests show that a task list runs to completion in separate sessions, a handoff carries over, and pause, stop, resume, cancel and each limit work. Real unattended runs are tried in Phase 13.
+
+## Phase 11: Claude Code plugin
 
 - [ ] Check the current plugin docs, and decide how a plugin and `npx crewloop init` share one source
 - [ ] Package the skill, agents and hooks as a plugin
@@ -208,7 +224,7 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 
 **Exit:** the plugin passes Claude Code's own validation, and both ways of installing give the same workflow.
 
-## Phase 11: Measurement and tuning
+## Phase 12: Measurement and tuning
 
 Uses Claude allowance, so ask the owner before each benchmark. The first one used up a 5-hour limit.
 
@@ -220,7 +236,7 @@ Uses Claude allowance, so ask the owner before each benchmark. The first one use
 
 **Exit:** the results show which tier is worth its cost for which kind of task, and the defaults follow them.
 
-## Phase 12: Manual checks and release
+## Phase 13: Manual checks and release
 
 Needs the owner.
 
@@ -242,7 +258,7 @@ Needs the owner.
 | Risk | Response |
 |---|---|
 | Claude never starts the workflow for a task | Clear `CLAUDE.md` rule plus a `/crewloop` command. Hooks enforce runs that have started; they cannot guarantee every task starts one |
-| Multiple agents cost more than one session | It does on small tasks (`benchmark.md`). Phase 9 cuts the cost and Phase 11 measures it |
+| Multiple agents cost more than one session | It does on small tasks (`benchmark.md`). Phase 9 cuts the cost and Phase 12 measures it |
 | Claude Code changes its hooks or agent format | Keep that code in one adapter; `doctor` checks versions |
 | The evaluator is too generous | Fixed criteria, required evidence, and a benchmark with known bugs |
 | Similar tools exist | Lead with enforcement, memory and published token results |

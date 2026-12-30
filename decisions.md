@@ -108,3 +108,7 @@ Not checked: interactive sessions, real sessions on Windows or Linux, the `effor
 
 ## 032: Build first, then measure, then check by hand
 2026-12-30. Owner's request. Phases 7 to 10 can be finished with automated tests alone. Benchmarks and tuning wait for Phase 11, and anything that needs a person waits for Phase 12. The risk is that problems only real use can show are found late, so publishing and trials may be brought forward. This moves the tuning planned for Phase 5 and replaces the old Phase 7.
+
+## 2026-12-30: Allow separate claude -p sessions for autonomous mode
+
+Owner's decision. Autonomous mode may run a script that starts a new claude -p session per task, so each task has fresh context; a chat cannot clear or replace itself. This is an exception to decisions 003 and 019 for autonomous mode only. There is still no API key and no Agent SDK. It runs unattended, so it needs permissions granted in advance and hard limits. It is Phase 10 in `plan.md`; the plugin, measurement and release phases move to 11, 12 and 13, so earlier entries use the old numbers.

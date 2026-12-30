@@ -28,7 +28,7 @@ Read only what the task needs.
 
 ## Product rules
 
-- **Runs in the user's own Claude Code chat.** No Claude API calls, API keys, Agent SDK or separate runtime.
+- **Runs in the user's own Claude Code chat.** No Claude API calls, API keys, Agent SDK or separate runtime. The one exception is autonomous mode, which starts `claude -p` sessions (decision 033).
 - **Token cost is a feature.** Prefer a script to a model, a cheaper model to a stronger one, and a path to pasted content. Justify any text added to installed prompts.
 - **Protect user files.** Never silently overwrite. Merge, preserve and make every change reversible.
 - **Never trap the user.** Every loop has a limit, and every run can be paused or cancelled.
