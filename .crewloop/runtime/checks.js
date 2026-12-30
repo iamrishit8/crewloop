@@ -71,6 +71,10 @@ export function writeDiff(root, target, base, note) {
 }
 /** The shell's codes for a command it couldn't start: not executable or not found, on POSIX and Windows. */
 const NOT_STARTED = [126, 127, 9009];
+/** cmd.exe exits 1 for an unknown command, so on Windows only its message tells. */
+export function notStarted(status, stderr, platform) {
+    return NOT_STARTED.includes(status) || (platform === 'win32' && stderr.includes('is not recognized as an internal or external command'));
+}
 /**
  * Runs the configured commands until `goOn` declines a failure. They share one time budget, kept under
  * the 10 minute tool timeout so that a slow gate reports a failure instead of being killed.
@@ -111,7 +115,7 @@ export function runChecks(root, commands, budget = 540_000, goOn = () => true) {
         const failure = {
             name,
             report: `${name} failed (${command}):\n${output.slice(-40).join('\n').slice(-4000)}${why}`,
-            completed: !result.error && result.status !== null && !NOT_STARTED.includes(result.status),
+            completed: !result.error && result.status !== null && !notStarted(result.status, result.stderr, process.platform),
         };
         failed.push(failure);
         if (!goOn(failure))

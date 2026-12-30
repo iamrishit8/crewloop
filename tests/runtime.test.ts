@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
-import { fingerprint, runChecks, runGate, startingPoint, writeDiff } from '../src/runtime/checks.js';
+import { fingerprint, notStarted, runChecks, runGate, startingPoint, writeDiff } from '../src/runtime/checks.js';
 import { project } from './helpers.js';
 
 const GOOD = 'export const value = 1;\n';
@@ -482,6 +482,14 @@ test('a check that times out or cannot start is not excused', () => {
     expect(runChecks(root, { test: command }, budget).failed).toMatchObject([{ completed: false }]);
     expect(runGate(root, { test: command }, budget, ['test']).failure).toContain('test failed');
   }
+});
+
+test("cmd.exe's unknown command message counts as not started, on Windows only", () => {
+  const unknown = "'nope' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n";
+  expect(notStarted(1, unknown, 'win32')).toBe(true);
+  expect(notStarted(1, unknown, 'linux')).toBe(false);
+  expect(notStarted(1, 'AssertionError: expected 1 to be 2', 'win32')).toBe(false);
+  expect(notStarted(127, '', 'linux')).toBe(true);
 });
 
 test('a minor-only tester report passes, uses no retry and is listed at the end', () => {

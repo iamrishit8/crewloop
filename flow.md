@@ -58,7 +58,7 @@ The gate runs type-check, lint and test, then every other non-empty command in t
 
 ### Checks that already failed
 
-`start` runs every check, without stopping at a failure, and records those that ran to the end and failed. Their output goes to `baseline.log` in the run folder. A check that timed out or couldn't start is not recorded.
+`start` runs every check, without stopping at a failure, and records those that ran to the end and failed. Their output goes to `baseline.log` in the run folder. A check that timed out or couldn't start is not recorded. On Windows a missing command is recognised by cmd.exe's English message, so on non-English Windows it is treated as an ordinary failing check (`start` still names it as already failing).
 
 A recorded check that still fails doesn't fail the gate: later checks run, the gate and `finish` say it is still failing (so a task to fix it isn't done), and `changes.diff` starts by naming it. Once it passes, it counts again.
 
