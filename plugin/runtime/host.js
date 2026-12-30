@@ -1,7 +1,7 @@
 /** Whether this runtime is the Claude Code plugin's or a project's own copy, and what differs between them. */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultConfig, IGNORED } from './config.js';
 import { detect } from './detect.js';
@@ -25,6 +25,14 @@ export function projectRoot(from) {
             return from;
     }
 }
+function repositoryTop(from) {
+    for (let at = from;; at = dirname(at)) {
+        if (existsSync(join(at, '.git')))
+            return at;
+        if (at === homedir() || dirname(at) === at)
+            return undefined;
+    }
+}
 /** Whether `crewloop init` set up hooks here, which then act instead of the plugin's. */
 export function hasOwnHooks(root) {
     if (!existsSync(join(root, '.crewloop', 'runtime', 'hook.js')))
@@ -43,8 +51,20 @@ export function hasOwnHooks(root) {
 export function setUp(root) {
     if (existsSync(join(root, '.crewloop', 'config.json')))
         return;
-    if (root === homedir())
+    if (existsSync(homedir()) && realpathSync(root) === realpathSync(homedir()))
         throw new Error('This is your home folder. Start Claude Code inside a project.');
+    // Hooks look where Claude Code was started, usually the top: a config further down would go unseen.
+    const top = repositoryTop(root);
+    if (top && top !== root) {
+        throw new Error(`Nothing is set up here yet. Run this from ${top}, or if Claude Code was started in ${root}, run \`npx crewloop init\` there.`);
+    }
+    const folder = join(root, '.crewloop');
+    if (existsSync(folder)) {
+        const inside = relative(realpathSync(root), realpathSync(folder));
+        if (inside === '..' || inside.startsWith('..' + sep) || isAbsolute(inside)) {
+            throw new Error('.crewloop points outside the project, so Crewloop won\'t write to it.');
+        }
+    }
     const config = defaultConfig(detect(root).commands);
     const files = { '.gitignore': IGNORED, 'config.json': JSON.stringify(config, null, 2) + '\n' };
     mkdirSync(join(root, '.crewloop'), { recursive: true });

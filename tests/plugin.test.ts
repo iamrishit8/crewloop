@@ -1,6 +1,6 @@
 // The generated plugin, driven the way Claude Code would, without any model.
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { pluginFiles } from '../src/plugin.js';
@@ -15,7 +15,7 @@ afterEach(() => vi.unstubAllEnvs());
 const read = (path: string) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
 const listed = (folder: string) =>
   readdirSync(folder, { recursive: true, withFileTypes: true })
-    .filter((e) => e.isFile())
+    .filter((e) => e.isFile() && e.name !== '.DS_Store')
     .map((e) => relative(resolve('.'), join(e.parentPath, e.name)).replaceAll('\\', '/'));
 
 test('the committed plugin and marketplace are up to date', () => {
@@ -144,4 +144,39 @@ test('doctor accepts a project only the plugin set up', () => {
   const home = project({ 'settings.json': '{"enabledPlugins":{"crewloop@crewloop":true}}' });
   vi.stubEnv('CLAUDE_CONFIG_DIR', home);
   expect(diagnose(root)).toMatchObject({ problems: [], warnings: [] });
+});
+
+const firstStart = (cwd: string, env: Record<string, string> = {}) =>
+  spawnSync(process.execPath, [join(plugin, 'runtime/cli.js'), 'start', 'trivial', 'x'], {
+    cwd,
+    env: { ...process.env, CLAUDE_PROJECT_DIR: '', ...env },
+    encoding: 'utf8',
+  });
+
+test('a first start below the repository top writes nothing and says where to run it', () => {
+  const root = project({ 'pkg/a.txt': 'a\n' });
+  spawnSync('git', ['init', '-q'], { cwd: root });
+  const done = firstStart(join(root, 'pkg'));
+  expect(done.status).not.toBe(0);
+  expect(done.stderr + done.stdout).toContain('Run this from');
+  expect(existsSync(join(root, 'pkg', '.crewloop'))).toBe(false);
+  expect(existsSync(join(root, '.crewloop'))).toBe(false);
+});
+
+test('setup refuses the home folder without a stack trace', () => {
+  const home = project();
+  const done = firstStart(home, { HOME: home, USERPROFILE: home });
+  expect(done.stderr + done.stdout).toContain('home folder');
+  expect(done.stderr).not.toContain('at ');
+  expect(existsSync(join(home, '.crewloop'))).toBe(false);
+});
+
+// Making a link needs extra rights on Windows.
+test.skipIf(process.platform === 'win32')('setup refuses a .crewloop that leads outside the project', () => {
+  const root = project();
+  const outside = project();
+  symlinkSync(outside, join(root, '.crewloop'));
+  const done = firstStart(root);
+  expect(done.stderr + done.stdout).toContain('outside the project');
+  expect(existsSync(join(outside, 'config.json'))).toBe(false);
 });

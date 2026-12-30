@@ -31,7 +31,7 @@ Write `contract.md` in the run folder:
 
 Don't read `learning.md`: agents receive the lessons that apply.
 
-`workers` is a maximum. Split only independent work. If you don't know where the code is and `crewloop:crewloop-scout` and the config has `scout: true`, ask it first.
+`workers` is a maximum. Split only independent work. If you don't know where the code is and the config has `scout: true`, ask `crewloop:crewloop-scout` first.
 
 ## 3. Loop
 

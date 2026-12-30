@@ -184,7 +184,9 @@ export function skill(plugin: boolean): string {
   const first = plugin
     ? 'From the project folder, run `start <tier> <short-name>`, which creates `.crewloop/config.json` if missing. Then read it for `workers`.'
     : 'Read `.crewloop/config.json` for `workers`, then run `start <tier> <short-name>`.';
-  const ifScout = plugin ? ' and the config has `scout: true`' : ' exists';
+  const askScout = plugin
+    ? `and the config has \`scout: true\`, ask \`${agent('scout')}\` first`
+    : `and \`${agent('scout')}\` exists, ask it first`;
   return `---
 name: crewloop
 description: Build, test and score a code change with a small agent crew. Use for features, bug fixes and risky changes.
@@ -218,7 +220,7 @@ Write \`contract.md\` in the run folder:
 
 Don't read \`learning.md\`: agents receive the lessons that apply.
 
-\`workers\` is a maximum. Split only independent work. If you don't know where the code is and \`${agent('scout')}\`${ifScout}, ask it first.
+\`workers\` is a maximum. Split only independent work. If you don't know where the code is ${askScout}.
 
 ## 3. Loop
 

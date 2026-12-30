@@ -76,9 +76,14 @@ function start(words) {
         stop('Tier must be trivial, small, solo or full.');
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'task';
     const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
-    const created = PLUGIN ? setUp(root) : undefined;
-    if (created)
-        console.log(created);
+    try {
+        const created = PLUGIN ? setUp(root) : undefined;
+        if (created)
+            console.log(created);
+    }
+    catch (error) {
+        stop(error.message);
+    }
     const { commands } = loadSettings(root);
     const base = startingPoint(root);
     const owned = tier === 'small' || tier === 'full';
