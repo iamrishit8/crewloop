@@ -99,8 +99,22 @@ A short file written before any code. It contains the goal, testable acceptance 
 | Send a malformed report | Sent back, at most twice; the stage stays unpassed |
 | Change code after a stage passed | That stage must run again (Git projects) |
 | Last retry without the stronger model | Denied |
+| A worker edits a file outside its part | Denied, with its allowed paths |
+| The tester edits a file that is not a test file | Denied |
+| A Crewloop agent edits under `.crewloop/` | Denied |
 
 `pause` and `cancel` always work. Enforcement guards against skipped steps, not against a model that deliberately cancels a run or edits its state.
+
+## File ownership
+
+The contract has a line per worker, `Part <n>: <path>, <path>`, optionally as a list item and with backticks. A path is a file, or a folder ending in `/` or `/**`; there are no other globs. The hook reads the contract on every edit, during an active run of this chat only, and compares where the path really leads, through `..` and links. Paths outside the project are allowed.
+
+A worker's first allowed edit claims the part holding that file, and later edits must stay in it. A path listed in two parts claims neither. Test files are the same ones the proof of a fix counts. With no contract, no `Part` lines, or one that can't be read, workers are not restricted and `gate` prints a warning in small and full runs. The tester and `.crewloop/` rules still apply.
+
+What this cannot stop:
+
+- Edits made through shell commands. Only `Edit`, `Write` and `NotebookEdit` are checked.
+- A worker starting on the wrong part. Its part is chosen by its first edit, not by the number it was given.
 
 ## Severity
 

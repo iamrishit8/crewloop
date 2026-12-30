@@ -16,8 +16,8 @@
 | 5 | Token measurement | Done |
 | 6 | Safe update and uninstall | Done |
 | 7 | Reliable runs on real projects | Done |
-| 8 | Stronger enforcement | Next |
-| 9 | Lower cost | |
+| 8 | Stronger enforcement | Done |
+| 9 | Lower cost | Next |
 | 10 | Autonomous mode | |
 | 11 | Claude Code plugin | |
 | 12 | Measurement and tuning (uses Claude allowance) | |
@@ -188,8 +188,8 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 ## Phase 8: Stronger enforcement
 
 - [x] Proof of a fix: a script checks that the new test fails on the old code and passes on the new, without touching the user's working tree or Git index
-- [ ] File ownership: a hook blocks workers from editing files outside their part, and the tester from editing source code
-- [ ] Say in the docs what this cannot stop, such as edits made through shell commands
+- [x] File ownership: a hook blocks workers from editing files outside their part, and the tester from editing source code
+- [x] Say in the docs what this cannot stop, such as edits made through shell commands
 
 **Exit:** automated tests show that a fix whose test also passes on the old code is sent back, and an edit outside an agent's files is denied.
 

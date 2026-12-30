@@ -6,7 +6,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Agent|SubagentHandback",
+        "matcher": "Agent|SubagentHandback|Edit|Write|NotebookEdit",
         "hooks": [
           {
             "type": "command",

@@ -1,16 +1,19 @@
 /* eslint-disable */
 /**
- * Claude Code hooks. They keep the stages in order, record agent reports and stop a run
- * from ending early. Any internal error lets Claude continue: never trap the user.
+ * Claude Code hooks. They keep the stages in order, keep agents to their files, record agent
+ * reports and stop a run from ending early. Any internal error lets Claude continue: never trap the user.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fingerprint } from './checks.js';
 import { relevantLessons } from './memory.js';
+import { inProject, owns, readParts } from './ownership.js';
+import { TEST_FILE } from './proof.js';
 import { fail, holds, judge, missing, nextStep } from './rules.js';
 import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, runsDir, save } from './state.js';
 const MAX_REJECTED = 2;
 const MAX_STALLS = 3;
+const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
 const reply = (value) => void process.stdout.write(JSON.stringify(value));
 const deny = (reason) => reply({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
 /** Where auto mode's report waits until the agent stops. */
@@ -25,11 +28,50 @@ function change(root, id, edit) {
         return run;
     });
 }
+/** Keeps workers to their part and the tester to tests. Shell commands are not covered. */
+function beforeEdit(root, event, run) {
+    const file = event.tool_input?.file_path ?? event.tool_input?.notebook_path;
+    const path = file ? inProject(root, file) : undefined;
+    if (path === undefined)
+        return;
+    if (path === '.crewloop' || path.startsWith('.crewloop/'))
+        return deny("Crewloop agents can't edit anything under .crewloop/.");
+    if (event.agent_type === 'crewloop-tester' && !TEST_FILE.test(path)) {
+        return deny('The tester may edit only test files: under test/, tests/, spec/ or __tests__/, or named *.test.*, *.spec.*, *_test.* or test_*.py. Report source problems instead.');
+    }
+    const id = event.agent_id;
+    if (event.agent_type !== 'crewloop-worker' || !id)
+        return;
+    const parts = readParts(root, run.id);
+    if (!parts.size)
+        return;
+    const holding = [...parts.keys()].filter((n) => owns(parts.get(n), path));
+    let claim = run.claims?.[id];
+    // A path listed in two parts doesn't say which one is this worker's.
+    if (!parts.has(claim) && holding.length === 1) {
+        change(root, run.id, (fresh) => {
+            const claims = (fresh.claims ??= {});
+            if (!parts.has(claims[id]))
+                claims[id] = holding[0];
+            claim = claims[id];
+        });
+    }
+    const own = parts.get(claim);
+    if (own ? owns(own, path) : holding.length)
+        return;
+    const allowed = own ? own.join(', ') : [...parts].map(([n, paths]) => `Part ${n}: ${paths.join(', ')}`).join('; ');
+    deny(`${path} is outside your part. You may edit only: ${allowed}. If you need another file, report "STATUS: blocked".`);
+}
 function beforeTool(root, event, run) {
     if (event.tool_name === 'SubagentHandback') {
         if (run && event.agent_type?.startsWith('crewloop-') && event.agent_id) {
             writeFileSync(handback(root, event.agent_id), event.tool_input?.message ?? '');
         }
+        return;
+    }
+    if (EDIT_TOOLS.includes(event.tool_name ?? '')) {
+        if (run?.status === 'active')
+            beforeEdit(root, event, run);
         return;
     }
     const agent = event.tool_input?.subagent_type;
@@ -151,7 +193,9 @@ function sessionStopping(root, event, run) {
 try {
     const event = JSON.parse(readFileSync(0, 'utf8'));
     const root = process.env.CLAUDE_PROJECT_DIR ?? event.cwd;
-    if (existsSync(join(root, '.crewloop', 'config.json'))) {
+    // Every edit in the main session comes through here, so it leaves before reading anything.
+    const unowned = EDIT_TOOLS.includes(event.tool_name ?? '') && !event.agent_type?.startsWith('crewloop-');
+    if (!unowned && existsSync(join(root, '.crewloop', 'config.json'))) {
         const run = currentRun(root, event.session_id);
         if (event.hook_event_name === 'PreToolUse')
             beforeTool(root, event, run);

@@ -49,8 +49,18 @@ Hooks and scripts, not just prompts:
 - A run isn't complete until every stage for its tier has passed.
 - After the retry limit, you take over.
 - Only serious failures use a retry. Minor ones, as judged by the tester, are listed at the end as not fixed.
+- A worker can't use the edit tools outside its part of the contract, the tester can edit only test files, and neither can edit `.crewloop/`.
 
 It guards against skipped steps, not against a model that deliberately cancels a run. After three blocked stops with no progress, the run pauses so you are never stuck.
+
+### File ownership
+
+The contract lists each worker's files, as `Part 1: src/a.ts, src/api/`. A hook checks every edit a Crewloop agent makes with `Edit`, `Write` or `NotebookEdit`. Your own session, other agents and files outside the project are not affected. If the lines are missing or unreadable, workers aren't restricted, and the gate says so.
+
+It cannot stop:
+
+- Edits made through shell commands, which the worker and tester can run.
+- A worker starting on the wrong part: its part is whichever its first edit falls in.
 
 ### Proof of a fix
 

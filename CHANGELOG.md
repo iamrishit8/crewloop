@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- File ownership: a hook denies workers edits outside their part of the contract, the tester edits to anything but test files, and Crewloop agents edits under `.crewloop/`. It cannot stop edits made through shell commands, and a worker's part is chosen by its first edit. Run `update` to get the new hook.
 - Proof of a fix: in small runs, and full runs started with `--fix`, `finish` checks that the changed tests fail on the starting code. `prove --skip "<reason>"` turns it off for a run. A failure unrelated to the bug, such as a missing import, still counts as proof, and editable installs can still point at the new code.
 - Run history: `stats` shows what the gate, tester and evaluator caught in each run, the minor issues and checks still failing from the start, with totals over several runs. `--json` includes them.
 - Failure severity: only serious failures use a retry. Minor ones, and a passing evaluator's suggested fixes, are listed by `finish`.

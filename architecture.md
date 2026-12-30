@@ -44,10 +44,11 @@ npx crewloop init
 | Evaluator | Rate the work; has no edit tools | Yes |
 | Scout (optional) | Locate relevant files | Yes |
 | `runtime/cli.js` | Start, gate, finish, pause and cancel runs | No |
-| `runtime/hook.js` | Order stages, read reports, block early stops | No |
+| `runtime/hook.js` | Order stages, keep agents to their files, read reports, block early stops | No |
 | `runtime/rules.js` | Scoring, retries and the next step | No |
 | `runtime/checks.js` | Baseline and gate (built-in and custom checks), diff and tree fingerprint | No |
 | `runtime/proof.js` | Check that a fix's changed tests fail on the starting code, in a temporary copy | No |
+| `runtime/ownership.js` | Read the contract's `Part` lines and resolve where an edit would land | No |
 | `runtime/state.js` | Run state and locking | No |
 | `runtime/memory.js` | Record, merge, cap and select lessons; append decisions | No |
 | Memory files | Store decisions and lessons | Only matching lessons reach agents |

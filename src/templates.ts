@@ -49,7 +49,7 @@ export function artifacts(config: Config): Artifact[] {
 function runtime(): Artifact[] {
   // Resolves to dist/runtime whether this module runs from src/ or dist/.
   const folder = new URL('../dist/runtime/', import.meta.url);
-  const files = ['state.js', 'rules.js', 'checks.js', 'memory.js', 'proof.js', 'cli.js', 'hook.js'].map((name) => ({
+  const files = ['state.js', 'rules.js', 'checks.js', 'memory.js', 'proof.js', 'ownership.js', 'cli.js', 'hook.js'].map((name) => ({
     path: `.crewloop/runtime/${name}`,
     kind: 'owned' as const,
     // The user's linter shouldn't check our files.
@@ -67,7 +67,7 @@ const HOOK = {
 };
 
 const HOOKS = {
-  PreToolUse: [{ matcher: 'Agent|SubagentHandback', hooks: [HOOK] }],
+  PreToolUse: [{ matcher: 'Agent|SubagentHandback|Edit|Write|NotebookEdit', hooks: [HOOK] }],
   SubagentStart: [{ matcher: 'crewloop-(worker|tester|evaluator)', hooks: [HOOK] }],
   SubagentStop: [{ matcher: 'crewloop-.*', hooks: [HOOK] }],
   Stop: [{ hooks: [HOOK] }],
@@ -204,7 +204,7 @@ A bug fix needs a test that fails without it, which \`finish\` checks; in the fu
 Write \`contract.md\` in the run folder:
 - Goal
 - Acceptance criteria: numbered and testable
-- Parts: one per worker, each owning different files
+- Parts: one per worker, each owning different files, as \`Part 1: src/a.ts, src/api/\` (files, or folders ending in \`/\`)
 - Project rules that matter here
 
 Don't read \`learning.md\`: agents receive the lessons that apply.

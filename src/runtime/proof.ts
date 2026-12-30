@@ -8,7 +8,7 @@ import { changed, git, runChecks } from './checks.js';
 
 export type Proof = { kind: 'proven' } | { kind: 'failed' | 'inconclusive'; why: string };
 
-const TEST_FILE = /(^|\/)(test|tests|spec|__tests__)\/|\.(test|spec)\.[^/]*$|_test\.[^/]*$|(^|\/)test_[^/]*\.py$/;
+export const TEST_FILE = /(^|\/)(test|tests|spec|__tests__)\/|\.(test|spec)\.[^/]*$|_test\.[^/]*$|(^|\/)test_[^/]*\.py$/;
 
 /** Ignored by Git but needed to run tests, so the old copy gets its own. */
 const DEPENDENCIES = ['node_modules', '.venv', 'vendor'];
@@ -33,7 +33,7 @@ function exportTo(top: string, base: string, index: string, copy: string): boole
 }
 
 /** Where a path really leads, whether or not all of it exists. */
-function real(path: string): string {
+export function real(path: string): string {
   if (existsSync(path)) return realpathSync(path);
   return dirname(path) === path ? path : join(real(dirname(path)), basename(path));
 }

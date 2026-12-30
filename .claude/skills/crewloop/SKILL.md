@@ -25,7 +25,7 @@ A bug fix needs a test that fails without it, which `finish` checks; in the full
 Write `contract.md` in the run folder:
 - Goal
 - Acceptance criteria: numbered and testable
-- Parts: one per worker, each owning different files
+- Parts: one per worker, each owning different files, as `Part 1: src/a.ts, src/api/` (files, or folders ending in `/`)
 - Project rules that matter here
 
 Don't read `learning.md`: agents receive the lessons that apply.

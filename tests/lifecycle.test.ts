@@ -288,3 +288,18 @@ test.skipIf(process.platform === 'win32')('uninstall removes nothing when a path
   expect(read(outside, 'keep.txt')).toBe('x');
 });
 
+
+test('an install with the earlier hook matcher is upgraded to one set of hooks', () => {
+  const root = installed({ '.claude/settings.json': JSON.stringify(SETTINGS) });
+  const current = read(root, '.claude/settings.json');
+  const old = current.replace('Agent|SubagentHandback|Edit|Write|NotebookEdit', 'Agent|SubagentHandback');
+  expect(old).not.toBe(current);
+  write(root, '.claude/settings.json', old);
+  expect(run(root, 'update').status).toBe(0);
+  expect(read(root, '.claude/settings.json')).toBe(current);
+  write(root, '.claude/settings.json', old);
+  expect(run(root, 'init', '--yes').status).toBe(0);
+  expect(read(root, '.claude/settings.json')).toBe(current);
+  expect(run(root, 'uninstall', '--yes').status).toBe(0);
+  expect(JSON.parse(read(root, '.claude/settings.json'))).toEqual(SETTINGS);
+});

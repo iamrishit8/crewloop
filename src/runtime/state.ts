@@ -44,6 +44,8 @@ export interface Run {
   stalls: number;
   /** Rejected reports per agent ID. */
   rejected: Record<string, number>;
+  /** The contract part each worker's first edit chose, by agent ID. */
+  claims?: Record<string, number>;
   /** Lessons from fixes, saved to learning.md only if the run finishes. */
   lessons?: string[];
   /** Minor issues from the last report of each reviewer, left unfixed. */

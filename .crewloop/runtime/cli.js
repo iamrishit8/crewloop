@@ -5,6 +5,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUDGET, fingerprint, runChecks, runGate, startingPoint, writeDiff } from './checks.js';
 import { addDecision, addLesson } from './memory.js';
+import { readParts } from './ownership.js';
 import { prove } from './proof.js';
 import { fail, missing, nextStep } from './rules.js';
 import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, save } from './state.js';
@@ -70,6 +71,9 @@ function start(words) {
 /** Runs the project's checks and records the result. */
 function gate(run, budget) {
     const settings = loadSettings(root);
+    if (run.tier !== 'trivial' && !readParts(root, run.id).size) {
+        console.log('Warning: file ownership is not enforced. contract.md needs lines like "Part 1: src/a.ts, src/api/".');
+    }
     const before = fingerprint(root, run.base);
     const { failure, passed, excused } = runGate(root, settings.commands, budget, run.baseline);
     const after = fingerprint(root, run.base);

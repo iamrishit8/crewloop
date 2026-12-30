@@ -4,7 +4,7 @@ import { chmodSync, constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtemp
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { changed, git, runChecks } from './checks.js';
-const TEST_FILE = /(^|\/)(test|tests|spec|__tests__)\/|\.(test|spec)\.[^/]*$|_test\.[^/]*$|(^|\/)test_[^/]*\.py$/;
+export const TEST_FILE = /(^|\/)(test|tests|spec|__tests__)\/|\.(test|spec)\.[^/]*$|_test\.[^/]*$|(^|\/)test_[^/]*\.py$/;
 /** Ignored by Git but needed to run tests, so the old copy gets its own. */
 const DEPENDENCIES = ['node_modules', '.venv', 'vendor'];
 const inconclusive = (why) => ({ kind: 'inconclusive', why });
@@ -24,7 +24,7 @@ function exportTo(top, base, index, copy) {
     return own(['read-tree', base]) && own(['checkout-index', '-a', '-f', `--prefix=${copy.replaceAll('\\', '/')}/`]);
 }
 /** Where a path really leads, whether or not all of it exists. */
-function real(path) {
+export function real(path) {
     if (existsSync(path))
         return realpathSync(path);
     return dirname(path) === path ? path : join(real(dirname(path)), basename(path));

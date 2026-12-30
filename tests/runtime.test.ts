@@ -1,6 +1,6 @@
 // Drives the installed scripts the way Claude Code would, without any model.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
 import { fingerprint, notStarted, runChecks, runGate, startingPoint, writeDiff } from '../src/runtime/checks.js';
@@ -581,4 +581,85 @@ test('records a gate failure found by finish', () => {
   writeFileSync(join(t.root, 'code.js'), 'export const value = "BUG";\n');
   t.cli('finish');
   expect(t.state().caught).toEqual([{ stage: 'gate', failures: [expect.stringContaining('test failed')] }]);
+});
+
+/** A run with a two-part contract, and a way to attempt an edit as some agent. */
+function owned(contract = 'Part 1: code.js, src/api/\n- Part 2: `docs/**`\n') {
+  const t = setup();
+  t.cli('start', 'full', 'demo');
+  if (contract) writeFileSync(join(t.root, '.crewloop/runs', t.state().id, 'contract.md'), contract);
+  const edit = (agent: string | undefined, path: string, id = agent, tool = 'Edit') =>
+    t.hook({
+      hook_event_name: 'PreToolUse',
+      tool_name: tool,
+      agent_type: agent,
+      agent_id: id,
+      tool_input: { [tool === 'NotebookEdit' ? 'notebook_path' : 'file_path']: resolve(t.root, path) },
+    })?.hookSpecificOutput.permissionDecisionReason as string | undefined;
+  const worker = (path: string, id = 'w1') => edit('crewloop-worker', path, id);
+  return { ...t, edit, worker };
+}
+
+test('a worker is kept to the part its first edit chose', () => {
+  const t = owned();
+  expect(t.worker('other.js')).toContain('Part 1: code.js, src/api/; Part 2: docs/');
+  expect(t.state().claims).toBeUndefined();
+  expect(t.worker('src/api/new/a.js')).toBeUndefined();
+  expect(t.worker('code.js')).toBeUndefined();
+  const denied = t.worker('docs/a.md');
+  expect(denied).toContain('only: code.js, src/api/.');
+  expect(denied).toContain('STATUS: blocked');
+  expect(t.worker('src/api/../other.js')).toContain('outside your part');
+  expect(t.worker('src/apix.js')).toContain('outside your part');
+  expect(t.worker('docs/a.md', 'w2')).toBeUndefined();
+  expect(t.worker('code.js', 'w2')).toContain('only: docs/.');
+  expect(t.edit('crewloop-worker', 'code.js', 'w2', 'NotebookEdit')).toContain('outside your part');
+  expect(t.state().claims).toEqual({ w1: 1, w2: 2 });
+});
+
+test('the tester may edit only test files, and no crewloop agent may edit .crewloop', () => {
+  const t = owned('');
+  expect(t.edit('crewloop-tester', 'code.js')).toContain('only test files');
+  expect(t.edit('crewloop-tester', 'tests/code.js')).toBeUndefined();
+  expect(t.edit('crewloop-tester', 'src/code.test.js', undefined, 'Write')).toBeUndefined();
+  expect(t.edit('crewloop-tester', '.crewloop/runs/x/test/a.js')).toContain('under .crewloop/');
+  expect(t.edit('crewloop-worker', '.crewloop/config.json')).toContain('under .crewloop/');
+});
+
+test('ownership follows links and ignores paths outside the project', () => {
+  const t = owned();
+  const outside = project({ 'a.js': '' });
+  expect(t.worker(join(outside, 'a.js'))).toBeUndefined();
+  mkdirSync(join(t.root, 'src/api'), { recursive: true });
+  mkdirSync(join(t.root, 'lib'));
+  // A junction needs no special rights on Windows.
+  symlinkSync(join(t.root, 'lib'), join(t.root, 'src/api/lib'), 'junction');
+  expect(t.worker('src/api/lib/a.js')).toContain('lib/a.js is outside your part');
+  symlinkSync(t.root, join(outside, 'back'), 'junction');
+  expect(t.worker(join(outside, 'back/other.js'))).toContain('outside your part');
+});
+
+test('the main session, other agents and runs that are not active are never affected', () => {
+  const t = owned();
+  expect(t.edit(undefined, 'other.js')).toBeUndefined();
+  expect(t.edit(undefined, '.crewloop/config.json')).toBeUndefined();
+  expect(t.edit('general-purpose', 'other.js')).toBeUndefined();
+  expect(t.edit('crewloop-tester', 'code.js')).toBeDefined();
+  t.cli('pause');
+  expect(t.edit('crewloop-tester', 'code.js')).toBeUndefined();
+  t.cli('cancel');
+  expect(t.worker('other.js')).toBeUndefined();
+});
+
+test.each(['', 'Parts: code.js\n', 'Part 1: src/*.js\n', 'Part 1: code.js\nPart 2: the docs\n'])(
+  'without readable Part lines (%j) workers are not restricted, and the gate says so',
+  (contract) => {
+    const t = owned(contract);
+    expect(t.worker('other.js')).toBeUndefined();
+    expect(t.cli('gate')).toContain('file ownership is not enforced');
+  },
+);
+
+test('a readable contract gives no ownership warning', () => {
+  expect(owned().cli('gate')).not.toContain('ownership');
 });
