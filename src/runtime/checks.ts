@@ -7,8 +7,13 @@ import { join } from 'node:path';
 /** Files Crewloop or the orchestrator writes during a run; editing them isn't a code change. */
 const CODE_ONLY = ['--', '.', ':(exclude).crewloop', ':(exclude)decisions.md', ':(exclude)learning.md'];
 
-function git(root: string, args: string[]): string | undefined {
-  const result = spawnSync('git', ['--no-optional-locks', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+export function git(root: string, args: string[], env?: Record<string, string>): string | undefined {
+  const result = spawnSync('git', ['--no-optional-locks', ...args], {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, ...env },
+  });
   return result.status === 0 ? result.stdout : undefined;
 }
 
@@ -47,16 +52,23 @@ function content(root: string, path: string): string | Buffer {
   }
 }
 
-/** Changes whenever the code does, but not when it is only committed. Empty outside a Git repository. */
-export function fingerprint(root: string, base?: string): string {
+/** Code files changed, added or removed since the run started, relative to the project. */
+export function changed(root: string, base?: string): string[] | undefined {
   const from = since(root, base);
-  if (!from) return '';
+  if (!from) return undefined;
   const names = git(root, [...DIFF, '--name-only', '-z', '--no-renames', '--relative', from, ...CODE_ONLY]);
-  if (names === undefined) return '';
-  const hash = createHash('sha256');
+  if (names === undefined) return undefined;
   // An untracked nested repository is listed as `dir/`, and as `dir` once committed.
   const paths = [...names.split('\0').filter(Boolean), ...untracked(root)].map((path) => path.replace(/\/$/, ''));
-  for (const path of [...new Set(paths)].sort()) {
+  return [...new Set(paths)].sort();
+}
+
+/** Changes whenever the code does, but not when it is only committed. Empty outside a Git repository. */
+export function fingerprint(root: string, base?: string): string {
+  const paths = changed(root, base);
+  if (!paths) return '';
+  const hash = createHash('sha256');
+  for (const path of paths) {
     const data = content(root, path);
     // The length keeps one file's bytes from reading as the next entry.
     hash.update(`${path}\0${data.length}\0`).update(data);
@@ -90,6 +102,8 @@ export interface Failed {
   completed: boolean;
 }
 
+export const BUDGET = 540_000;
+
 /**
  * Runs the configured commands until `goOn` declines a failure. They share one time budget, kept under
  * the 10 minute tool timeout so that a slow gate reports a failure instead of being killed.
@@ -97,7 +111,7 @@ export interface Failed {
 export function runChecks(
   root: string,
   commands: Record<string, string>,
-  budget = 540_000,
+  budget = BUDGET,
   goOn: (failed: Failed) => boolean = () => true,
 ): { ran: string[]; passed: string[]; failed: Failed[] } {
   const ran: string[] = [];

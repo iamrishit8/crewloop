@@ -2,8 +2,9 @@
 import { writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fingerprint, runChecks, runGate, startingPoint, writeDiff } from './checks.js';
+import { BUDGET, fingerprint, runChecks, runGate, startingPoint, writeDiff } from './checks.js';
 import { addDecision, addLesson } from './memory.js';
+import { prove } from './proof.js';
 import { fail, missing, nextStep } from './rules.js';
 import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, save, type Run, type Tier } from './state.js';
 
@@ -39,7 +40,8 @@ const folder = (id: string) => relative(root, runDir(root, id)).replaceAll('\\',
 
 const next = (run: Run) => console.log(nextStep(run, loadSettings(root), fingerprint(root, run.base)));
 
-function start([tier, name = 'task']: string[]): void {
+function start(words: string[]): void {
+  const [tier, name = 'task'] = words.filter((word) => word !== '--fix');
   if (tier !== 'trivial' && tier !== 'small' && tier !== 'full') stop('Tier must be trivial, small or full.');
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'task';
   const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
@@ -49,7 +51,7 @@ function start([tier, name = 'task']: string[]): void {
   // Includes checks the time budget never reached, which `failed` doesn't list.
   const unfinished = Object.keys(commands).filter((n) => commands[n] && !passed.includes(n) && !broken.some((f) => f.name === n));
   const run: Run = {
-    id: `${stamp}-${slug}`, tier: tier as Tier, status: 'active', session, created: Date.now(),
+    id: `${stamp}-${slug}`, tier: tier as Tier, fix: words.includes('--fix') || undefined, status: 'active', session, created: Date.now(),
     base: startingPoint(root), baseline: broken.map((f) => f.name), retries: 0, passed: {}, failures: [], awaitingFix: false, stalls: 0, rejected: {},
   };
   locked(root, () => {
@@ -69,10 +71,10 @@ function start([tier, name = 'task']: string[]): void {
 }
 
 /** Runs the project's checks and records the result. */
-function gate(run: Run): Run {
+function gate(run: Run, budget?: number): Run {
   const settings = loadSettings(root);
   const before = fingerprint(root, run.base);
-  const { failure, passed, excused } = runGate(root, settings.commands, undefined, run.baseline);
+  const { failure, passed, excused } = runGate(root, settings.commands, budget, run.baseline);
   const after = fingerprint(root, run.base);
   return update(run, (fresh) => {
     // Once a check passes, breaking it again is this run's doing.
@@ -108,17 +110,58 @@ function finish(): void {
     next(run);
     process.exit(1);
   }
-  run = gate(run);
+  // The gate and the proof share one budget.
+  const deadline = Date.now() + BUDGET;
+  run = gate(run, deadline - Date.now());
   if (missing(run, fingerprint(root, run.base)).length) {
     next(run);
     process.exit(1);
   }
+  const unproven = proof(run, deadline);
   run = update(run, (fresh) => void (fresh.status = 'done'));
   const score = run.score === undefined ? '' : `, score ${run.score}`;
   console.log(`Run complete: ${run.tier} tier, ${run.retries} retries${score}.`);
-  const notes = [...(run.notes?.test ?? []), ...(run.notes?.evaluate ?? [])];
+  const notes = [...(run.notes?.test ?? []), ...(run.notes?.evaluate ?? []), ...unproven];
   if (notes.length) console.log(`Minor issues not fixed:\n${notes.map((n) => `- ${n}`).join('\n')}`);
   remember(run);
+}
+
+/** Sends a fix back if its tests don't show it. Returns what to list when nothing could be shown. */
+function proof(run: Run, deadline: number): string[] {
+  if (run.tier !== 'small' && !(run.tier === 'full' && run.fix)) return [];
+  if (run.skipProof) {
+    console.log(`Proof of the fix skipped: ${run.skipProof}`);
+    return [];
+  }
+  const settings = loadSettings(root);
+  // Still in the baseline means the gate excused it, so the new code doesn't pass.
+  const result = run.baseline?.includes('test')
+    ? { kind: 'inconclusive' as const, why: 'the test check was failing before this run and still is' }
+    : prove(root, run.base, settings.commands.test, deadline - Date.now());
+  if (result.kind === 'proven') {
+    console.log('Fix proven: the new tests fail on the old code.');
+    return [];
+  }
+  if (result.kind === 'failed') {
+    console.log(result.why);
+    next(update(run, (fresh) => fail(fresh, settings, 'proof', [result.why])));
+    process.exit(1);
+  }
+  const note = `No proof of the fix: ${result.why}.`;
+  console.log(note);
+  return [note];
+}
+
+function skipProof([flag, ...words]: string[]): void {
+  const reason = words.join(' ').trim();
+  if (flag !== '--skip' || !reason) stop('Usage: prove --skip "<reason>"');
+  next(
+    update(open(), (run) => {
+      run.skipProof = reason;
+      // A failed proof no longer needs a worker.
+      if (run.caught?.at(-1)?.stage === 'proof') run.awaitingFix = false;
+    }),
+  );
 }
 
 /** Saves what the fixes taught, now that they have passed. */
@@ -146,6 +189,7 @@ const commands: Record<string, () => void> = {
   start: () => start(args),
   gate: () => next(gate(open())),
   finish,
+  prove: () => skipProof(args),
   lesson: () => record('lesson', args),
   decision: () => record('decision', args),
   status: () => {

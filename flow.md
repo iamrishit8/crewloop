@@ -23,7 +23,7 @@ Running `init` again uses the saved config as its defaults. Files you edited are
 
 `stats` finds each run's chat transcript and its agents' transcripts by session ID, and counts the model calls made between the run's start and end. It shows tokens only, not prices. Work done before `start` is not counted. Claude Code deletes old transcripts, and runs made on another computer have none.
 
-Each time a failure is counted against a run, the run records it with the stage that found it (`gate`, `test` or `evaluate`), including the failure that escalates it and a gate failure found by `finish`. Repeating a check before a fix records nothing. `stats` shows these with or without a transcript, one line per catch, then the minor issues and any checks still failing from the start, and totals the catches per stage when it shows several runs. Runs saved before this have no history.
+Each time a failure is counted against a run, the run records it with the stage that found it (`gate`, `test`, `evaluate` or `proof`), including the failure that escalates it and a gate or proof failure found by `finish`. Repeating a check before a fix records nothing. `stats` shows these with or without a transcript, one line per catch, then the minor issues and any checks still failing from the start, and totals the catches per stage when it shows several runs. Runs saved before this have no history.
 
 ## Running a task
 
@@ -66,6 +66,20 @@ What this cannot catch:
 
 - New failures inside a check that was already failing. Only the check's exit status is used; comparing output is left to the agents.
 - Code that was broken before `start`, including by an earlier run that was cancelled and restarted. That breakage is recorded as already failing.
+
+## Proof of a fix
+
+Small runs, and full runs started with `--fix`, need proof. `finish` runs it after the gate passes, and that gate is the "passes on the new code" half.
+
+1. Test files are paths changed or added since the starting commit that are under `test/`, `tests/`, `spec/` or `__tests__/`, or named `*.test.*`, `*.spec.*`, `*_test.*` or `test_*.py`. None added or changed fails the proof.
+2. The starting commit is written to a temporary folder through a temporary index. Ignored `node_modules`, `.venv` and `vendor` folders are copied into it (cloned where the filesystem can), and links that name the repository by absolute path are pointed into the copy.
+3. The `test` command runs there and must pass. This is the control.
+4. The changed test files are copied in, deleted ones are removed, and the command runs again. It must fail.
+5. The folder is removed.
+
+A failed proof counts like any failure: it uses a retry, goes back to the worker and shows in `stats` as `proof`. It never blocks when nothing can be shown (no Git, no test command, a test check still failing from the start, a failing control, no time left, or a failed export): `finish` says why and lists it with the minor issues. `prove --skip "<reason>"` marks the open run as not needing proof. The gate and both proof runs share the 540 seconds.
+
+It cannot tell why a test failed, so a missing import of new code counts as proof. Editable installs can still point at the new code, and scripts in a `.venv` name the real folder by absolute path, so a command run through them can use and change it. A link to somewhere outside the repository is kept as it is.
 
 ## What counts as changed
 

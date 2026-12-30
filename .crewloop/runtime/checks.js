@@ -6,8 +6,13 @@ import { existsSync, lstatSync, readFileSync, readlinkSync, writeFileSync } from
 import { join } from 'node:path';
 /** Files Crewloop or the orchestrator writes during a run; editing them isn't a code change. */
 const CODE_ONLY = ['--', '.', ':(exclude).crewloop', ':(exclude)decisions.md', ':(exclude)learning.md'];
-function git(root, args) {
-    const result = spawnSync('git', ['--no-optional-locks', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+export function git(root, args, env) {
+    const result = spawnSync('git', ['--no-optional-locks', ...args], {
+        cwd: root,
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+        env: { ...process.env, ...env },
+    });
     return result.status === 0 ? result.stdout : undefined;
 }
 /** What a run starts from: HEAD, or the empty tree before the first commit. Unset outside Git. */
@@ -42,18 +47,25 @@ function content(root, path) {
         return 'deleted';
     }
 }
-/** Changes whenever the code does, but not when it is only committed. Empty outside a Git repository. */
-export function fingerprint(root, base) {
+/** Code files changed, added or removed since the run started, relative to the project. */
+export function changed(root, base) {
     const from = since(root, base);
     if (!from)
-        return '';
+        return undefined;
     const names = git(root, [...DIFF, '--name-only', '-z', '--no-renames', '--relative', from, ...CODE_ONLY]);
     if (names === undefined)
-        return '';
-    const hash = createHash('sha256');
+        return undefined;
     // An untracked nested repository is listed as `dir/`, and as `dir` once committed.
     const paths = [...names.split('\0').filter(Boolean), ...untracked(root)].map((path) => path.replace(/\/$/, ''));
-    for (const path of [...new Set(paths)].sort()) {
+    return [...new Set(paths)].sort();
+}
+/** Changes whenever the code does, but not when it is only committed. Empty outside a Git repository. */
+export function fingerprint(root, base) {
+    const paths = changed(root, base);
+    if (!paths)
+        return '';
+    const hash = createHash('sha256');
+    for (const path of paths) {
         const data = content(root, path);
         // The length keeps one file's bytes from reading as the next entry.
         hash.update(`${path}\0${data.length}\0`).update(data);
@@ -75,11 +87,12 @@ const NOT_STARTED = [126, 127, 9009];
 export function notStarted(status, stderr, platform) {
     return NOT_STARTED.includes(status) || (platform === 'win32' && stderr.includes('is not recognized as an internal or external command'));
 }
+export const BUDGET = 540_000;
 /**
  * Runs the configured commands until `goOn` declines a failure. They share one time budget, kept under
  * the 10 minute tool timeout so that a slow gate reports a failure instead of being killed.
  */
-export function runChecks(root, commands, budget = 540_000, goOn = () => true) {
+export function runChecks(root, commands, budget = BUDGET, goOn = () => true) {
     const ran = [];
     const passed = [];
     const failed = [];

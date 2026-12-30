@@ -312,6 +312,7 @@ test('a lesson from one run is given to a later, related run', () => {
       .additionalContext as string | undefined;
 
   t.cli('start', 'small', 'first');
+  t.cli('prove', '--skip', 'not under test');
   t.work('BUG\n');
   t.cli('gate');
   writeFileSync(join(t.root, 'code.js'), GOOD);
@@ -341,6 +342,7 @@ test('keeps no lesson from a run that passed first time', () => {
 test("keeps only the last lesson a run learned about one area", () => {
   const t = setup();
   t.cli('start', 'small', 'demo');
+  t.cli('prove', '--skip', 'not under test');
   for (const [i, lesson] of ['first try', 'what really works'].entries()) {
     t.work(`BUG ${i}\n`);
     t.cli('gate');
@@ -435,6 +437,7 @@ test('a project with an already failing check can start and finish a run', () =>
   t.agent('tester', passing);
   const done = t.cli('finish');
   expect(done).toContain("it isn't fixed");
+  expect(done).toContain('No proof of the fix: the test check was failing before this run and still is.');
   expect(done).toContain('Run complete: small tier, 0 retries');
 });
 
@@ -495,6 +498,7 @@ test("cmd.exe's unknown command message counts as not started, on Windows only",
 test('a minor-only tester report passes, uses no retry and is listed at the end', () => {
   const t = setup();
   t.cli('start', 'small', 'demo');
+  t.cli('prove', '--skip', 'not under test');
   t.work('export const value = 2;\n');
   t.cli('gate');
   t.agent('tester', { verdict: 'fail', failures: [{ where: 'code.js:1', problem: 'vague name', severity: 'minor' }] });
@@ -505,6 +509,7 @@ test('a minor-only tester report passes, uses no retry and is listed at the end'
 test('only the serious failures of a mixed report go back, for one retry', () => {
   const t = setup();
   t.cli('start', 'small', 'demo');
+  t.cli('prove', '--skip', 'not under test');
   t.work();
   t.cli('gate');
   const failures = [

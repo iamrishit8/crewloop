@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Proof of a fix: in small runs, and full runs started with `--fix`, `finish` checks that the changed tests fail on the starting code. `prove --skip "<reason>"` turns it off for a run. A failure unrelated to the bug, such as a missing import, still counts as proof, and editable installs can still point at the new code.
 - Run history: `stats` shows what the gate, tester and evaluator caught in each run, the minor issues and checks still failing from the start, with totals over several runs. `--json` includes them.
 - Failure severity: only serious failures use a retry. Minor ones, and a passing evaluator's suggested fixes, are listed by `finish`.
 - `start` names checks that could not run to completion.

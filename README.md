@@ -42,6 +42,7 @@ The **gate** is your own commands, run by a script: type-check, lint and test, t
 
 Hooks and scripts, not just prompts:
 
+- A bug fix needs proof: a changed test must fail on the code the run started from (see below).
 - Testing can't start before the gate passes, and evaluation can't start before testing passes.
 - The score is calculated by code. The default pass mark is 80, and any unmet criterion or critical issue fails.
 - Changing code after a stage passed makes that stage run again (Git projects).
@@ -50,6 +51,17 @@ Hooks and scripts, not just prompts:
 - Only serious failures use a retry. Minor ones, as judged by the tester, are listed at the end as not fixed.
 
 It guards against skipped steps, not against a model that deliberately cancels a run. After three blocked stops with no progress, the run pauses so you are never stuck.
+
+### Proof of a fix
+
+For small runs, and full runs started with `--fix`, `finish` copies the starting commit to a temporary folder, runs your `test` command there, adds your changed tests and runs it again. The second run must fail. Your working tree and Git index are not touched.
+
+Limits:
+
+- A test that fails for an unrelated reason, such as importing a file that only the fix adds, counts as proof.
+- Ignored `node_modules`, `.venv` and `vendor` folders are copied, which takes time and disk space for large ones. Editable installs, and scripts in a `.venv` that name it by absolute path, can still use the real project.
+- It can't prove anything without Git or a test command, when the tests fail on the old code on their own, or when time runs out. The run then finishes and says why.
+- `node .crewloop/runtime/cli.js prove --skip "<reason>"` turns it off for one run, and the reason is printed. The orchestrator can run this too.
 
 ## Keeping token use down
 

@@ -72,7 +72,7 @@ export function collect(root: string, count = Infinity): RunStats[] {
     });
 }
 
-const STAGES = ['gate', 'test', 'evaluate'] as const;
+const STAGES = ['gate', 'test', 'evaluate', 'proof'] as const;
 
 /** State files are data from the project folder, so no field is trusted to have its shape. */
 function history({ caught, notes, baseline }: Run): Pick<RunStats, 'caught' | 'notes' | 'baseline'> {

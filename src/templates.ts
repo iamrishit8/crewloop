@@ -49,7 +49,7 @@ export function artifacts(config: Config): Artifact[] {
 function runtime(): Artifact[] {
   // Resolves to dist/runtime whether this module runs from src/ or dist/.
   const folder = new URL('../dist/runtime/', import.meta.url);
-  const files = ['state.js', 'rules.js', 'checks.js', 'memory.js', 'cli.js', 'hook.js'].map((name) => ({
+  const files = ['state.js', 'rules.js', 'checks.js', 'memory.js', 'proof.js', 'cli.js', 'hook.js'].map((name) => ({
     path: `.crewloop/runtime/${name}`,
     kind: 'owned' as const,
     // The user's linter shouldn't check our files.
@@ -196,6 +196,8 @@ Read \`.crewloop/config.json\` for \`workers\`, then run \`start <tier> <short-n
 | trivial | Typo, copy change: make it yourself, then \`finish\` |
 | small | Contained bug fix |
 | full | New feature or risky change. Always for authentication, payments, data migrations and security |
+
+A bug fix needs a test that fails without it, which \`finish\` checks; in the full tier add \`--fix\` to \`start\`. If no test can show it, run \`prove --skip "<reason>"\`.
 
 ## 2. Contract
 

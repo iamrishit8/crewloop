@@ -187,7 +187,7 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 
 ## Phase 8: Stronger enforcement
 
-- [ ] Proof of a fix: a script checks that the new test fails on the old code and passes on the new, without touching the user's working tree or Git index
+- [x] Proof of a fix: a script checks that the new test fails on the old code and passes on the new, without touching the user's working tree or Git index
 - [ ] File ownership: a hook blocks workers from editing files outside their part, and the tester from editing source code
 - [ ] Say in the docs what this cannot stop, such as edits made through shell commands
 

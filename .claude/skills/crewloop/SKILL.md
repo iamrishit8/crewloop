@@ -18,6 +18,8 @@ Read `.crewloop/config.json` for `workers`, then run `start <tier> <short-name>`
 | small | Contained bug fix |
 | full | New feature or risky change. Always for authentication, payments, data migrations and security |
 
+A bug fix needs a test that fails without it, which `finish` checks; in the full tier add `--fix` to `start`. If no test can show it, run `prove --skip "<reason>"`.
+
 ## 2. Contract
 
 Write `contract.md` in the run folder:

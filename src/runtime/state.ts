@@ -10,13 +10,17 @@ export type Stage = 'build' | 'gate' | 'test' | 'evaluate';
 export type Status = 'active' | 'paused' | 'done' | 'escalated' | 'cancelled';
 
 export interface Caught {
-  stage: Exclude<Stage, 'build'>;
+  stage: Exclude<Stage, 'build'> | 'proof';
   failures: string[];
 }
 
 export interface Run {
   id: string;
   tier: Tier;
+  /** A full-tier bug fix, which needs proof like a small one. */
+  fix?: boolean;
+  /** Why this run needs no proof of its fix. */
+  skipProof?: string;
   status: Status;
   session: string;
   created: number;
