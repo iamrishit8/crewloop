@@ -105,3 +105,6 @@ Not checked: interactive sessions, real sessions on Windows or Linux, the `effor
 
 ## 031: Keep the model defaults and publish the cost
 2026-12-30. In the first benchmark, routing cost 43% less than running every agent on Opus, but 1.85 times as much as a plain session, with all three passing 10 of 10 (`benchmark.md`). The tasks were too easy to measure quality, so prompts and tier rules stay as they are until a harder set can show the effect of a change. The README says what was measured.
+
+## 032: Build first, then measure, then check by hand
+2026-12-30. Owner's request. Phases 7 to 10 can be finished with automated tests alone. Benchmarks and tuning wait for Phase 11, and anything that needs a person waits for Phase 12. The risk is that problems only real use can show are found late, so publishing and trials may be brought forward. This moves the tuning planned for Phase 5 and replaces the old Phase 7.

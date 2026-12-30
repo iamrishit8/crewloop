@@ -13,9 +13,16 @@
 | 2 | Setup wizard and agent templates | Done |
 | 3 | Enforced workflow loop | Done |
 | 4 | Project memory | Done |
-| 5 | Token measurement and tuning | Measured; tuning open |
+| 5 | Token measurement | Done |
 | 6 | Safe update and uninstall | Done |
-| 7 | Public release | Demo and trials open |
+| 7 | Reliable runs on real projects | Next |
+| 8 | Stronger enforcement | |
+| 9 | Lower cost | |
+| 10 | Claude Code plugin | |
+| 11 | Measurement and tuning (uses Claude allowance) | |
+| 12 | Manual checks and release (needs the owner) | |
+
+Phases 7 to 10 are built and tested with scripts, without waiting for the owner. Everything that needs a person or a large amount of Claude allowance is in phases 11 and 12.
 
 ## Default workflow
 
@@ -52,7 +59,7 @@ This is a design constraint for every phase.
 | Tester | Sonnet | Low | Writes missing tests and probes edge cases |
 | Evaluator | Opus | Medium | Hard judgement, but small input and output |
 
-The wizard also offers **Economy** (Haiku tester, Sonnet evaluator) and **Quality** (Opus workers). We use model aliases, so projects follow new releases. Phase 5 tests these starting choices.
+The wizard also offers **Economy** (Haiku tester, Sonnet evaluator) and **Quality** (Opus workers). We use model aliases, so projects follow new releases. Phase 11 tunes these starting choices.
 
 ### Rules
 
@@ -146,17 +153,16 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 
 **Exit:** a lesson from one run is supplied to a later related run, and `learning.md` stays under its cap.
 
-## Phase 5: Token measurement and tuning
+## Phase 5: Token measurement
 
 - [x] `crewloop stats`: tokens by run, agent and model
 - [x] Benchmark of about 10 tasks across all three tiers
 - [x] Compare one plain session, all agents on one model, and Crewloop's routing
-- [ ] Tune models, effort, prompts and tier rules from the results (needs harder tasks; see decision 031)
 - [x] CI limit on the size of installed prompts
 
 **Main metric:** tokens and cost per *accepted* task, so cheap failures don't look efficient.
 
-**Exit:** routing costs less than running every agent on the top model, with no drop in pass rate. Results are published, including where a plain session wins.
+**Exit:** routing costs less than running every agent on the top model, with no drop in pass rate. Results are published, including where a plain session wins. Met: see `benchmark.md`. Tuning moved to Phase 11.
 
 ## Phase 6: Safe lifecycle
 
@@ -164,17 +170,68 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 - [x] `crewloop doctor` that finds broken or outdated setups, including linters or formatters that check `.crewloop/`
 - [x] `crewloop config` to change agents and models
 - [x] `crewloop uninstall` that removes only what we added
+- [x] MIT license, contribution guide, issue templates, project graph
 
 **Exit:** install, edit, update and uninstall leave the user's own content intact.
 
-## Phase 7: Public release
+## Phase 7: Reliable runs on real projects
 
-- [ ] README with quick start and demo (quick start done; demo to record)
-- [x] MIT license, contribution guide, issue templates
-- [x] Run Graphify on the finished repo and commit the project graph
-- [x] Final pass on `architecture.md` and `flow.md`
-- [ ] Trial on several real projects
-- [x] Publish to npm after owner approval (0.1.0; 0.2.0 awaits the publish code)
+- [ ] Baseline check: run the gate when a run starts, and don't blame workers for checks that already failed
+- [ ] Failure severity: only serious failures use a retry; minor ones go in the final report
+- [ ] Custom checks: run any named command in the config, such as `build` or end-to-end tests
+- [ ] Compare against the commit the run started from, so work committed during a run stays in the diff
+- [ ] Run history: record what each stage caught, and show it in `stats`
+
+**Exit:** automated tests show that a project with an already failing test can finish a run, a minor failure uses no retry, a custom check can fail the gate, and work committed mid-run is still reviewed.
+
+## Phase 8: Stronger enforcement
+
+- [ ] Proof of a fix: a script checks that the new test fails on the old code and passes on the new, without touching the user's working tree or Git index
+- [ ] File ownership: a hook blocks workers from editing files outside their part, and the tester from editing source code
+- [ ] Say in the docs what this cannot stop, such as edits made through shell commands
+
+**Exit:** automated tests show that a fix whose test also passes on the old code is sent back, and an edit outside an agent's files is denied.
+
+## Phase 9: Lower cost
+
+- [ ] Solo tier: the main session writes the code, then the gate and one independent reviewer check it
+- [ ] Fewer orchestration turns: scripts hand over the next step, so `status` isn't needed after every agent
+- [ ] Token budget per run: pause and ask the user when it is exceeded. First decide how to count tokens, since decision 030 keeps transcripts out of the installed workflow
+
+**Exit:** all three work in automated tests, and installed prompts stay within their size limit. Savings are measured in Phase 11, and none are claimed before then.
+
+## Phase 10: Claude Code plugin
+
+- [ ] Check the current plugin docs, and decide how a plugin and `npx crewloop init` share one source
+- [ ] Package the skill, agents and hooks as a plugin
+- [ ] Make `doctor` detect a project that has both installed
+
+**Exit:** the plugin passes Claude Code's own validation, and both ways of installing give the same workflow.
+
+## Phase 11: Measurement and tuning
+
+Uses Claude allowance, so ask the owner before each benchmark. The first one used up a 5-hour limit.
+
+- [ ] Independent code review of the work since 0.1.0
+- [ ] Harder benchmark tasks that a plain session sometimes fails, with several runs of each
+- [ ] Compare plain, solo, and the full crew
+- [ ] Tune models, effort, prompts and tier rules from the results
+- [ ] Publish the new results, and correct the README if they change what it says
+
+**Exit:** the results show which tier is worth its cost for which kind of task, and the defaults follow them.
+
+## Phase 12: Manual checks and release
+
+Needs the owner.
+
+- [x] Publish 0.1.0 to npm
+- [ ] Publish the current version to npm with the authenticator code. 0.2.0 is ready and can go out at any time; until then the README and web page describe commands npm doesn't have
+- [ ] Try it on several real projects
+- [ ] Try it in interactive sessions, and in real sessions on Windows and Linux
+- [ ] Check that each agent's `effort` setting takes effect
+- [ ] Follow only the README as a new user, from `npx crewloop init` to a finished run
+- [ ] Record the demo for the README
+- [ ] Final pass on the docs, web page and project graph
 
 **Exit:** a new user goes from `npx crewloop init` to a finished run using only the README.
 
@@ -185,7 +242,7 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 | Risk | Response |
 |---|---|
 | Claude never starts the workflow for a task | Clear `CLAUDE.md` rule plus a `/crewloop` command. Hooks enforce runs that have started; they cannot guarantee every task starts one |
-| Multiple agents cost more than one session | Tiers, a worker maximum, and the Phase 5 benchmark |
+| Multiple agents cost more than one session | It does on small tasks (`benchmark.md`). Phase 9 cuts the cost and Phase 11 measures it |
 | Claude Code changes its hooks or agent format | Keep that code in one adapter; `doctor` checks versions |
 | The evaluator is too generous | Fixed criteria, required evidence, and a benchmark with known bugs |
 | Similar tools exist | Lead with enforcement, memory and published token results |
