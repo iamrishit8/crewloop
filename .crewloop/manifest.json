@@ -5,14 +5,14 @@
     ".crewloop/runtime/package.json": "5a065fe7d8eab2a582f428e11c2ea63aaf70607a54f69cfd5c711b5c53d91b32",
     ".crewloop/runtime/state.js": "68f0dffaf103417225ec0e22c30b2005d84861e27e3075ca07c28ba2732a0cdb",
     ".crewloop/runtime/rules.js": "6158114eec636ee75a870e5019b8333e5baf9ea81aa23aef858912bbf70dabe1",
-    ".crewloop/runtime/checks.js": "65f2e1d8cf399f81aa7e4ad80561170e09ce272bcff6d0ff46c577651c7444e4",
+    ".crewloop/runtime/checks.js": "8fc74cd8a32f83f049fbf205d040e3347f458da3a2b0d39c412f4b32a717452a",
     ".crewloop/runtime/memory.js": "f7c4877f9e2ee5211b0c86211e7a47dadb66562227f9cbb1b818723bb072c5ac",
-    ".crewloop/runtime/cli.js": "67a140507aa5c97d61db7adb740e9a1adcf1d579e173fece052c1c2cbf73d914",
+    ".crewloop/runtime/cli.js": "53260c904da955c3e3f16312f10f586f8c6c8b8f7e7c04eca373005e28e1968a",
     ".crewloop/runtime/hook.js": "cbb9dd211263b763157487ccdd0afb8498f80d8d85e8762c64259115143cd6d5",
     ".claude/agents/crewloop-worker.md": "447bd6af948cdd63851aa55d7f92bd45fb143dfbc75b268ed9af9d1a4d0c0407",
     ".claude/agents/crewloop-tester.md": "fbd9468dd6c8cfaa8b680057997f111356708cd493f7c3993b00235cc5a566fa",
     ".claude/agents/crewloop-evaluator.md": "410f11479642bee80c606361dfd958b8fcec2d4467e9025d1d6ce6a4cb120af1",
-    ".claude/skills/crewloop/SKILL.md": "728c1bc022052701aed767aabc4a7954ac1086caaa86fb79b83ee89b30f59a0e",
+    ".claude/skills/crewloop/SKILL.md": "e98f04353a73fd7b37c41474c3d1bd3e5010ac10f5ba872b26aea750b0fe8e4e",
     "CLAUDE.md": "5cca6ed195dedfbdf1dfa5592a464dabc3ee90452c36ad5c7273e00232758215"
   }
 }

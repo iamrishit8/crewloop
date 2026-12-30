@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Baseline check: checks run when a run starts, and those already failing don't fail the gate until they have passed once. New breakage inside them isn't caught.
 - Custom checks: the gate runs any named command in the config, such as `build` or end-to-end tests. Set one with `config commands.<name> "<cmd>"`.
 - Runs compare against the commit they started from, so work committed during a run stays in the reviewed diff.
 - All checks in one gate run share a 9 minute budget, so a slow gate fails instead of being killed.

@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
-import { fingerprint, runGate, startingPoint, writeDiff } from '../src/runtime/checks.js';
+import { fingerprint, runChecks, runGate, startingPoint, writeDiff } from '../src/runtime/checks.js';
 import { project } from './helpers.js';
 
 const GOOD = 'export const value = 1;\n';
@@ -378,8 +378,8 @@ test('custom checks run after the built-in ones, in config order, and can fail t
   const config = JSON.parse(readFileSync(path, 'utf8'));
   // Written out of order: the built-in checks still run first.
   const commands = { build: 'node check.cjs', off: '', e2e: 'node -e "process.exit(1)"', lint: 'node check.cjs', typecheck: 'node check.cjs', test: config.commands.test };
-  writeFileSync(path, JSON.stringify({ ...config, commands }));
   t.cli('start', 'small', 'demo');
+  writeFileSync(path, JSON.stringify({ ...config, commands }));
   t.work('export const value = 2;\n');
   expect(t.cli('gate')).toContain('e2e failed');
   expect(t.state().passed.gate).toBeUndefined();
@@ -411,3 +411,75 @@ test('a check that ignores SIGTERM is still stopped at the budget, with or witho
     expect(Date.now() - started).toBeLessThan(4000);
   }
 }, 20_000);
+
+/** Gives the project two more checks, each failing while its file says BUG. */
+function twoChecks(root: string) {
+  const path = join(root, '.crewloop/config.json');
+  const config = JSON.parse(readFileSync(path, 'utf8'));
+  const check = (file: string) => `node -e "process.exit(require('fs').readFileSync('${file}','utf8').includes('BUG')?1:0)"`;
+  writeFileSync(path, JSON.stringify({ ...config, commands: { test: config.commands.test, build: check('build.txt') } }));
+  writeFileSync(join(root, 'build.txt'), 'ok\n');
+}
+
+test('a project with an already failing check can start and finish a run', () => {
+  const t = setup();
+  writeFileSync(join(t.root, 'code.js'), 'BUG\n');
+  commit(t.root);
+  expect(t.cli('start', 'small', 'demo')).toContain('Already failing before this run: test.');
+  const log = `.crewloop/runs/${t.state().id}/baseline.log`;
+  expect(readFileSync(join(t.root, log), 'utf8')).toContain('test failed (npm run test)');
+  t.work('BUG still\n');
+  expect(t.cli('gate')).toContain('Still failing, as before this run: test.');
+  expect(t.diff().startsWith('Still failing since before this run: test.')).toBe(true);
+  expect(t.diff()).toContain(log);
+  t.agent('tester', passing);
+  const done = t.cli('finish');
+  expect(done).toContain("it isn't fixed");
+  expect(done).toContain('Run complete: small tier, 0 retries');
+});
+
+test('a check broken during the run fails the gate, even after an excused one', () => {
+  const t = setup();
+  twoChecks(t.root);
+  writeFileSync(join(t.root, 'code.js'), 'BUG\n');
+  t.cli('start', 'small', 'demo');
+  expect(t.state().baseline).toEqual(['test']);
+  writeFileSync(join(t.root, 'build.txt'), 'BUG\n');
+  t.work('BUG\n');
+  const out = t.cli('gate');
+  expect(out).toContain('build failed');
+  expect(out).toContain('Still failing, as before this run: test.');
+  expect(t.state().passed.gate).toBeUndefined();
+  expect(t.state().failures).toEqual([expect.stringContaining('build failed')]);
+});
+
+test('a check that gets fixed and broken again fails the gate', () => {
+  const t = setup();
+  writeFileSync(join(t.root, 'code.js'), 'BUG\n');
+  t.cli('start', 'small', 'demo');
+  t.work(GOOD);
+  expect(t.cli('gate')).toContain('Gate passed: test.');
+  expect(t.state().baseline).toEqual([]);
+  expect(t.diff()).not.toContain('Still failing');
+  t.work('BUG\n');
+  expect(t.cli('gate')).toContain('test failed');
+});
+
+test('a run saved without a baseline fails on any failing check', () => {
+  const t = setup();
+  writeFileSync(join(t.root, 'code.js'), 'BUG\n');
+  t.cli('start', 'small', 'demo');
+  const old = t.state();
+  delete old.baseline;
+  writeFileSync(join(t.root, '.crewloop/runs', old.id, 'state.json'), JSON.stringify(old));
+  t.work('BUG\n');
+  expect(t.cli('gate')).toContain('test failed');
+});
+
+test('a check that times out or cannot start is not excused', () => {
+  const root = project({ 'slow.cjs': 'setTimeout(() => {}, 3000);\n' });
+  for (const [command, budget] of [['node slow.cjs', 500], ['no-such-command-here', 5000]] as const) {
+    expect(runChecks(root, { test: command }, budget).failed).toMatchObject([{ completed: false }]);
+    expect(runGate(root, { test: command }, budget, ['test']).failure).toContain('test failed');
+  }
+});

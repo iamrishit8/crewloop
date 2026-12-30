@@ -54,6 +54,17 @@ The retry limit also applies to the Trivial tier.
 
 The gate runs type-check, lint and test, then every other non-empty command in the config, in config order. It stops at the first failure and names the check. All checks of one run share 540 seconds, so a slow gate reports a failure before the 10 minute tool timeout.
 
+### Checks that already failed
+
+`start` runs every check, without stopping at a failure, and records those that ran to the end and failed. Their output goes to `baseline.log` in the run folder. A check that timed out or couldn't start is not recorded.
+
+A recorded check that still fails doesn't fail the gate: later checks run, the gate and `finish` say it is still failing (so a task to fix it isn't done), and `changes.diff` starts by naming it. Once it passes, it counts again.
+
+What this cannot catch:
+
+- New failures inside a check that was already failing. Only the check's exit status is used; comparing output is left to the agents.
+- Code that was broken before `start`, including by an earlier run that was cancelled and restarted. That breakage is recorded as already failing.
+
 ## What counts as changed
 
 `start` records the current commit, or the empty tree before the first one. `changes.diff` and the change check compare the working tree with it, so work committed during a run is still reviewed, and committing alone doesn't send a stage back. Anything else that moves HEAD during a run, such as a pull or a branch switch, lands in the diff too. Runs saved by 0.2.0 have no starting commit and compare with HEAD.

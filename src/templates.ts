@@ -184,7 +184,7 @@ description: Build, test and score a code change with a small agent crew. Use fo
 
 You are the orchestrator. The task is the user's request. $ARGUMENTS
 
-A script tracks the run, checks every report and computes the score. Run it as \`node .crewloop/runtime/cli.js <command>\` and do what it prints. Hooks block steps taken out of order. Never edit anything under \`.crewloop/\` except your contract.
+A script tracks the run, checks every report and computes the score. Run it as \`node .crewloop/runtime/cli.js <command>\` and do what it prints, giving \`start\`, \`gate\` and \`finish\` a 10 minute timeout. Hooks block steps taken out of order. Never edit anything under \`.crewloop/\` except your contract.
 
 ## 1. Start
 
@@ -211,7 +211,7 @@ Don't read \`learning.md\`: agents receive the lessons that apply.
 ## 3. Loop
 
 - Start one \`crewloop-worker\` per part, together if several. Pass the contract path and part number, not the contents. Wait for all.
-- Run \`gate\` with a 10 minute timeout. It runs the checks and writes \`changes.diff\`.
+- Run \`gate\`. It runs the checks and writes \`changes.diff\`.
 - Give \`crewloop-tester\`, then in the full tier \`crewloop-evaluator\`, the paths of \`contract.md\` and \`changes.diff\`.
 - After each agent, run \`status\` to get the next step. On a failure it lists what to send back.
 - Last, check each criterion against the diff yourself and run \`finish\`. Only \`finish\` completes a run.

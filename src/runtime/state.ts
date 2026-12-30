@@ -20,6 +20,8 @@ export interface Run {
   retries: number;
   /** The commit the run started from. Unset outside Git, and in runs saved by 0.2.0. */
   base?: string;
+  /** Checks that already failed when the run started, and haven't passed since. */
+  baseline?: string[];
   /** Passed stages, each with the working-tree fingerprint it passed on. */
   passed: Partial<Record<Stage, string>>;
   /** What the last failure was, to send back to a worker. */

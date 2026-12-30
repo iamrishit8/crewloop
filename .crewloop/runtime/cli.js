@@ -1,8 +1,9 @@
 /* eslint-disable */
 /** Commands the orchestrator runs: node .crewloop/runtime/cli.js <command> */
+import { writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fingerprint, runGate, startingPoint, writeDiff } from './checks.js';
+import { fingerprint, runChecks, runGate, startingPoint, writeDiff } from './checks.js';
 import { addDecision, addLesson } from './memory.js';
 import { fail, missing, nextStep } from './rules.js';
 import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, save } from './state.js';
@@ -29,15 +30,17 @@ function update(run, change) {
     });
 }
 const summary = (run) => `${run.id}: ${run.status}, retries ${run.retries}${run.score === undefined ? '' : `, score ${run.score}`}`;
+const folder = (id) => relative(root, runDir(root, id)).replaceAll('\\', '/');
 const next = (run) => console.log(nextStep(run, loadSettings(root), fingerprint(root, run.base)));
 function start([tier, name = 'task']) {
     if (tier !== 'trivial' && tier !== 'small' && tier !== 'full')
         stop('Tier must be trivial, small or full.');
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'task';
     const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+    const broken = runChecks(root, loadSettings(root).commands).failed.filter((f) => f.completed);
     const run = {
         id: `${stamp}-${slug}`, tier: tier, status: 'active', session, created: Date.now(),
-        base: startingPoint(root), retries: 0, passed: {}, failures: [], awaitingFix: false, stalls: 0, rejected: {},
+        base: startingPoint(root), baseline: broken.map((f) => f.name), retries: 0, passed: {}, failures: [], awaitingFix: false, stalls: 0, rejected: {},
     };
     locked(root, () => {
         for (const old of allRuns(root)) {
@@ -46,7 +49,11 @@ function start([tier, name = 'task']) {
         }
         save(root, run);
     });
-    console.log(`Run folder: ${relative(root, runDir(root, run.id)).replaceAll('\\', '/')}`);
+    console.log(`Run folder: ${folder(run.id)}`);
+    if (broken.length) {
+        writeFileSync(join(runDir(root, run.id), 'baseline.log'), `${broken.map((f) => f.report).join('\n\n')}\n`);
+        console.log(`Already failing before this run: ${run.baseline?.join(', ')}. Output: ${folder(run.id)}/baseline.log`);
+    }
     if (tier === 'trivial')
         console.log('Make the change, then run: node .crewloop/runtime/cli.js finish');
     else
@@ -56,9 +63,14 @@ function start([tier, name = 'task']) {
 function gate(run) {
     const settings = loadSettings(root);
     const before = fingerprint(root, run.base);
-    const { failure, ran } = runGate(root, settings.commands);
+    const { failure, passed, excused } = runGate(root, settings.commands, undefined, run.baseline);
     const after = fingerprint(root, run.base);
     return update(run, (fresh) => {
+        // Once a check passes, breaking it again is this run's doing.
+        fresh.baseline = fresh.baseline?.filter((name) => !passed.includes(name));
+        if (excused.length) {
+            console.log(`Still failing, as before this run: ${excused.join(', ')}. If the task was to fix that, it isn't fixed.`);
+        }
         // Checks may write files of their own; that doesn't undo stages that already passed.
         for (const stage of ['test', 'evaluate']) {
             if (before && fresh.passed[stage] === before)
@@ -69,10 +81,16 @@ function gate(run) {
             fail(fresh, settings, [failure]);
             return;
         }
-        console.log(ran.length ? `Gate passed: ${ran.join(', ')}.` : 'No check commands configured; gate passed.');
+        if (passed.length)
+            console.log(`Gate passed: ${passed.join(', ')}.`);
+        else
+            console.log(excused.length ? 'Gate passed, though no check did.' : 'No check commands configured; gate passed.');
         fresh.passed.gate = after;
         fresh.awaitingFix = false;
-        writeDiff(root, join(runDir(root, fresh.id), 'changes.diff'), fresh.base);
+        const note = fresh.baseline?.length
+            ? `Still failing since before this run: ${fresh.baseline.join(', ')}. The gate cannot catch new breakage in them, so compare with ${folder(fresh.id)}/baseline.log.`
+            : undefined;
+        writeDiff(root, join(runDir(root, fresh.id), 'changes.diff'), fresh.base, note);
     });
 }
 function finish() {

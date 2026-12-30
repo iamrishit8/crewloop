@@ -46,7 +46,7 @@ npx crewloop init
 | `runtime/cli.js` | Start, gate, finish, pause and cancel runs | No |
 | `runtime/hook.js` | Order stages, read reports, block early stops | No |
 | `runtime/rules.js` | Scoring, retries and the next step | No |
-| `runtime/checks.js` | Gate (built-in and custom checks), diff and tree fingerprint | No |
+| `runtime/checks.js` | Baseline and gate (built-in and custom checks), diff and tree fingerprint | No |
 | `runtime/state.js` | Run state and locking | No |
 | `runtime/memory.js` | Record, merge, cap and select lessons; append decisions | No |
 | Memory files | Store decisions and lessons | Only matching lessons reach agents |

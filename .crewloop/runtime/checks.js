@@ -60,20 +60,25 @@ export function fingerprint(root, base) {
     }
     return hash.digest('hex').slice(0, 16);
 }
-export function writeDiff(root, target, base) {
+/** A note goes first, where the tester and evaluator will see it. */
+export function writeDiff(root, target, base, note) {
     const from = since(root, base);
     const diff = from ? git(root, [...DIFF, from, ...CODE_ONLY]) : undefined;
     const text = diff === undefined
         ? 'Not a Git repository. See the FILES lines in the worker reports.\n'
         : `${diff}\nNew files (read them directly):\n${untracked(root).join('\n') || 'none'}\n`;
-    writeFileSync(target, text);
+    writeFileSync(target, note ? `${note}\n\n${text}` : text);
 }
+/** The shell's codes for a command it couldn't start: not executable or not found, on POSIX and Windows. */
+const NOT_STARTED = [126, 127, 9009];
 /**
- * Runs the configured commands, stopping at the first failure. They share one time budget, kept under
+ * Runs the configured commands until `goOn` declines a failure. They share one time budget, kept under
  * the 10 minute tool timeout so that a slow gate reports a failure instead of being killed.
  */
-export function runGate(root, commands, budget = 540_000) {
+export function runChecks(root, commands, budget = 540_000, goOn = () => true) {
     const ran = [];
+    const passed = [];
+    const failed = [];
     const deadline = Date.now() + budget;
     for (const name of new Set(['typecheck', 'lint', 'test', ...Object.keys(commands)])) {
         const command = commands[name];
@@ -81,8 +86,10 @@ export function runGate(root, commands, budget = 540_000) {
             continue;
         const timeout = deadline - Date.now();
         // spawnSync reads 0 as no timeout.
-        if (timeout <= 0)
-            return { ran, failure: `${name} failed (${command}):\nNot run: the gate's time budget ran out.` };
+        if (timeout <= 0) {
+            failed.push({ name, completed: false, report: `${name} failed (${command}):\nNot run: the gate's time budget ran out.` });
+            break;
+        }
         ran.push(name);
         const result = spawnSync(command, {
             cwd: root,
@@ -95,11 +102,34 @@ export function runGate(root, commands, budget = 540_000) {
             env: { ...process.env, CI: 'true', FORCE_COLOR: '0' },
         });
         // A check that traps the timeout signal can still exit 0.
-        if (result.error || result.status !== 0) {
-            const output = `${result.stdout ?? ''}${result.stderr ?? ''}`.trim().split('\n');
-            const why = result.error ? `\n${result.error.message}` : '';
-            return { ran, failure: `${name} failed (${command}):\n${output.slice(-40).join('\n').slice(-4000)}${why}` };
+        if (!result.error && result.status === 0) {
+            passed.push(name);
+            continue;
         }
+        const output = `${result.stdout ?? ''}${result.stderr ?? ''}`.trim().split('\n');
+        const why = result.error ? `\n${result.error.message}` : '';
+        const failure = {
+            name,
+            report: `${name} failed (${command}):\n${output.slice(-40).join('\n').slice(-4000)}${why}`,
+            completed: !result.error && result.status !== null && !NOT_STARTED.includes(result.status),
+        };
+        failed.push(failure);
+        if (!goOn(failure))
+            break;
     }
-    return { ran };
+    return { ran, passed, failed };
+}
+/**
+ * Stops at the first failure, except in a check that already failed before the run (`baseline`)
+ * and still runs to the end. Those are listed in `excused`.
+ */
+export function runGate(root, commands, budget, baseline = []) {
+    const excusable = (f) => f.completed && baseline.includes(f.name);
+    const { ran, passed, failed } = runChecks(root, commands, budget, excusable);
+    return {
+        ran,
+        passed,
+        excused: failed.filter(excusable).map((f) => f.name),
+        failure: failed.find((f) => !excusable(f))?.report,
+    };
 }

@@ -177,7 +177,7 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 
 ## Phase 7: Reliable runs on real projects
 
-- [ ] Baseline check: run the gate when a run starts, and don't blame workers for checks that already failed
+- [x] Baseline check: run the gate when a run starts, and don't blame workers for checks that already failed
 - [ ] Failure severity: only serious failures use a retry; minor ones go in the final report
 - [x] Custom checks: run any named command in the config, such as `build` or end-to-end tests
 - [x] Compare against the commit the run started from, so work committed during a run stays in the diff
