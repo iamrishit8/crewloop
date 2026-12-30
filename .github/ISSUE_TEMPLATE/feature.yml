@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest a change
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would it solve?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to happen?
+  - type: textarea
+    id: tokens
+    attributes:
+      label: Does it add to token cost?
+      description: Extra agents, longer prompts or more model calls.
