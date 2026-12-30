@@ -102,3 +102,6 @@ Not checked: interactive sessions, real sessions on Windows or Linux, the `effor
 
 ## 030: Read token use from Claude Code's transcripts
 2026-12-30. They are the only record of tokens per agent. The format is internal to Claude Code, so only the `stats` command reads it, and it skips what it doesn't understand. It reports tokens rather than money, because a built-in price list would go stale.
+
+## 031: Keep the model defaults and publish the cost
+2026-12-30. In the first benchmark, routing cost 43% less than running every agent on Opus, but 1.85 times as much as a plain session, with all three passing 10 of 10 (`benchmark.md`). The tasks were too easy to measure quality, so prompts and tier rules stay as they are until a harder set can show the effect of a change. The README says what was measured.
