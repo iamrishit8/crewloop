@@ -1,8 +1,8 @@
 /* eslint-disable */
 /** Who may edit what: the contract's Part lines, and where a path really leads. */
-import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
-import { real } from './proof.js';
+import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs';
+import { dirname, join, posix, resolve, sep } from 'node:path';
+import { within } from './proof.js';
 import { runDir } from './state.js';
 /** These filesystems usually ignore case, so `Src/A.ts` must not get past a rule about `src/a.ts`. */
 const fold = (path) => (process.platform === 'win32' || process.platform === 'darwin' ? path.toLowerCase() : path);
@@ -13,10 +13,8 @@ export function inProject(root, file) {
     for (let hop = 0; hop < 10 && !existsSync(path) && lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink(); hop++) {
         path = resolve(dirname(path), readlinkSync(path));
     }
-    const within = relative(fold(realpathSync(root)), fold(real(path)));
-    if (within === '..' || within.startsWith(`..${sep}`) || isAbsolute(within))
-        return undefined;
-    return within.replaceAll(sep, '/');
+    const found = within(root, path);
+    return found === undefined ? undefined : fold(found).replaceAll(sep, '/');
 }
 /** A file, or a folder ending in `/`. Undefined for anything else, such as a glob or prose. */
 function entry(raw) {

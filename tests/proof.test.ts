@@ -1,7 +1,7 @@
 // The proof of a fix, run through the installed scripts.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
 import { startingPoint } from '../src/runtime/checks.js';
 import { prove } from '../src/runtime/proof.js';
@@ -246,7 +246,21 @@ test('links that name the project by absolute path are pointed into the old copy
   const base = startingPoint(root);
   write(root, { 'test/new.cjs': '' });
   const overwrite = `node -e "const fs=require('fs');for(const f of ['node_modules/workspace','committed'])if(fs.existsSync(f))fs.writeFileSync(f+'/value.txt','changed')"`;
-  prove(root, base, overwrite, 60_000);
+  // The command passes either way, so this shows that both runs happened.
+  expect(prove(root, base, overwrite, 60_000)).toMatchObject({ kind: 'failed' });
   expect(readFileSync(join(root, 'lib/value.txt'), 'utf8')).toBe('old');
   expect(existsSync(join(outside, 'kept.txt'))).toBe(true);
+});
+
+// Only a file system that ignores case can reach the project under another spelling.
+test.skipIf(!existsSync(import.meta.filename.toUpperCase()))('links that spell the project path differently are pointed into the old copy', () => {
+  const root = project({ 'lib/value.txt': 'old' });
+  symlinkSync(join(dirname(root), basename(root).toUpperCase(), 'lib'), join(root, 'committed'), 'junction');
+  git(root, 'init', '-q');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'x');
+  const base = startingPoint(root);
+  write(root, { 'test/new.cjs': '' });
+  expect(prove(root, base, `node -e "require('fs').writeFileSync('committed/value.txt','changed')"`, 60_000)).toMatchObject({ kind: 'failed' });
+  expect(readFileSync(join(root, 'lib/value.txt'), 'utf8')).toBe('old');
 });

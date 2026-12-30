@@ -1,8 +1,8 @@
 /* eslint-disable */
 /** Proof of a fix: the changed tests must fail on the code the run started from. */
-import { chmodSync, constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, } from 'node:fs';
+import { chmodSync, constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { changed, git, runChecks } from './checks.js';
 export const TEST_FILE = /(^|\/)(test|tests|spec|__tests__)\/|\.(test|spec)\.[^/]*$|_test\.[^/]*$|(^|\/)test_[^/]*\.py$/;
 /** Ignored by Git but needed to run tests, so the old copy gets its own. */
@@ -25,20 +25,36 @@ function exportTo(top, base, index, copy) {
 }
 /** Where a path really leads, whether or not all of it exists. */
 export function real(path) {
+    // The native form also restores the stored letter case and Windows long names.
     if (existsSync(path))
-        return realpathSync(path);
+        return realpathSync.native(path);
     return dirname(path) === path ? path : join(real(dirname(path)), basename(path));
+}
+/** `path` as seen from `root`, or undefined if outside it. Folders are matched by identity, not spelling. */
+export function within(root, path) {
+    const wanted = statSync(root, { bigint: true });
+    const tail = [];
+    for (let at = real(path);; at = dirname(at)) {
+        const found = existsSync(at) ? statSync(at, { bigint: true }) : undefined;
+        if (found?.dev === wanted.dev && found.ino === wanted.ino)
+            return tail.join(sep);
+        if (dirname(at) === at)
+            return undefined;
+        tail.unshift(basename(at));
+    }
 }
 /** Makes `to` the link `from` is, leading into the copy where `from` leads into the repository by name. */
 function relink(from, to, top, copy) {
     let target = readlinkSync(from);
     if (isAbsolute(target)) {
-        const within = relative(realpathSync(top), real(target));
-        if (within !== '..' && !within.startsWith(`..${sep}`) && !isAbsolute(within))
-            target = join(copy, within);
+        const inRepo = within(top, target);
+        if (inRepo !== undefined)
+            target = join(copy, inRepo);
     }
     const folder = statSync(resolve(dirname(from), target), { throwIfNoEntry: false })?.isDirectory();
-    rmSync(to, { force: true });
+    // rmSync refuses a link that leads to a folder.
+    if (present(to))
+        unlinkSync(to);
     try {
         // A junction needs no special rights on Windows, and the type is ignored elsewhere.
         symlinkSync(target, to, folder ? 'junction' : 'file');
