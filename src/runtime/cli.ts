@@ -59,7 +59,10 @@ const budgeted = (run: Run) => next(checkBudget(root, run, loadSettings(root)));
 function resume(): void {
   let run = currentRun(root, session);
   // A run its budget paused may be resumed from another chat.
-  if (!run || !isOpen(run)) run = allRuns(root).find((r) => r.status === 'paused' && r.overBudget) ?? open();
+  if (!run || !isOpen(run)) {
+    run = allRuns(root).find((r) => r.status === 'paused' && r.overBudget) ?? open();
+    if (run.session !== session) console.log(`Resuming run ${run.id}, started in another chat.`);
+  }
   const budget = budgetOf(loadSettings(root));
   next(
     update(run, (fresh) => {
@@ -255,7 +258,14 @@ function record(kind: 'lesson' | 'decision', [first, ...rest]: string[]): void {
 
 const commands: Record<string, () => void> = {
   start: () => start(args),
-  gate: () => budgeted(gate(open())),
+  gate: () => {
+    const run = open();
+    // Running the gate clears the hand-over, so keep what it had yet to say.
+    const unsaid = warnings(run);
+    const gated = gate(run);
+    process.stdout.write(unsaid);
+    budgeted(gated);
+  },
   finish,
   prove: () => skipProof(args),
   lesson: () => record('lesson', args),

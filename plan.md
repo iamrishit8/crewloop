@@ -208,14 +208,14 @@ Added later: in real sessions agents edit through `Bash`, which the edit hook ne
 
 Crewloop works through a list of tasks by itself. A script starts a new `claude -p` session for each task, so no task inherits a long context (decision 033). Needs the token budget from Phase 9.
 
-- [ ] Check the current docs: permissions for unattended runs, reading context size from a headless session, and whether the usage percentage can be read there at all
-- [ ] Task list: turn a goal into small tasks that the user approves before anything runs
-- [ ] Runner script: one session per task, each running the normal Crewloop loop, committing on its own branch
-- [ ] Handoff file: what is done, what was learned and what is next, passed to each new session
-- [ ] Context limit: if a task reaches the configured share of the context window (default 35%), write the handoff and continue it in a new session
-- [ ] Controls: `pause` stops after the current step, `stop` after the current task, `resume` continues, `cancel` ends now
-- [ ] Limits: maximum tasks, stop after repeated failures, and permissions the user granted in advance. It never runs without a limit
-- [ ] Usage: when the limit is reached, wait for the reset and continue. Stop at a chosen percentage only if it can be read reliably
+- [x] Check the current docs: permissions for unattended runs, reading context size from a headless session, and whether the usage percentage can be read there at all
+- [x] Task list: turn a goal into small tasks that the user approves before anything runs
+- [x] Runner script: one session per task, each running the normal Crewloop loop, committing on its own branch
+- [x] Handoff file: what is done, what was learned and what is next, passed to each new session
+- [x] Context limit: if a task reaches the configured share of the context window (default 35%), write the handoff and continue it in a new session
+- [x] Controls: `pause` stops after the current step, `stop` after the current task, `resume` continues, `cancel` ends now
+- [x] Limits: maximum tasks, stop after repeated failures, and permissions the user granted in advance. It never runs without a limit
+- [x] Usage: when the limit is reached, wait for the reset and continue. Stop at a chosen percentage only if it can be read reliably
 
 **Exit:** with a stand-in for `claude`, automated tests show that a task list runs to completion in separate sessions, a handoff carries over, and pause, stop, resume, cancel and each limit work. Real unattended runs are tried in Phase 13.
 

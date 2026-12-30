@@ -118,3 +118,6 @@ Owner's decision. Autonomous mode may run a script that starts a new claude -p s
 
 ## 035: Read transcripts in the installed workflow only for a token budget
 2026-12-31. A budget needs token counts during a run, and transcripts are the only source. This narrows decision 030: the runtime now reads them too, through one parser shared with `stats`, but only when `tokenBudget` is above 0. It counts input, cache write and output tokens; cache reads are cheap and would swamp the rest. It fails open, so a format change silently removes the limit rather than stopping anyone's run.
+
+## 036: The autonomous runner trusts run state, not the session
+2026-12-31. A task is committed only if its own Crewloop run ended `done`, whatever the session says or how it exits. A task that needs another session keeps that run, moved to the new session ID, because a fresh run would take the earlier session's changes, and any check they broke, as the starting point. For the same reason the runner stops rather than retrying over changes no run covers. Settings and the task list are read once, at approval, so a session can't widen its own limits. Limits of this: sessions may edit files and run the project's checks, so the allowed tool list is not a sandbox.

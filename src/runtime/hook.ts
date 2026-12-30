@@ -134,8 +134,9 @@ function agentStarting(root: string, event: Event, run: Run): void {
   if (REPORTERS.includes(agent)) {
     change(root, run.id, (fresh) => {
       (fresh.working ??= {})[id] = agent;
-      // Whoever started it has moved on from the last step, but hasn't heard of a blocked worker.
-      if (fresh.handoff?.blocked) fresh.handoff = { blocked: true, held: true };
+      // Whoever started it has moved on from the last step, but hasn't heard the warnings.
+      const { blocked, unread } = fresh.handoff ?? {};
+      if (blocked || unread) fresh.handoff = { blocked, unread, held: true };
       else delete fresh.handoff;
       if (!found) return;
       sweepTests(root, fresh);

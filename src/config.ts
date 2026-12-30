@@ -22,8 +22,35 @@ export interface Commands {
   [name: string]: string;
 }
 
+export const PERMISSION_MODES = ['acceptEdits', 'dontAsk', 'auto'] as const;
+
+/** Limits and permissions of `crewloop auto`. Every limit has a default and none can be turned off. */
+export interface AutoSettings {
+  maxTasks: number;
+  maxSessionsPerTask: number;
+  sessionMinutes: number;
+  /** Share of the context window a session may fill before the task moves to a new one. */
+  contextLimit: number;
+  /** Percent of the usage limits at which to wait or stop. */
+  usageLimit: number;
+  permissionMode: (typeof PERMISSION_MODES)[number];
+  /** Tools allowed on top of the defaults. */
+  allowedTools: string[];
+}
+
+export const AUTO_DEFAULTS: AutoSettings = {
+  maxTasks: 10,
+  maxSessionsPerTask: 3,
+  sessionMinutes: 60,
+  contextLimit: 0.35,
+  usageLimit: 80,
+  permissionMode: 'acceptEdits',
+  allowedTools: [],
+};
+
 export interface Config {
   version: 1;
+  auto?: Partial<AutoSettings>;
   workers: number;
   scout: boolean;
   profile: Profile;
@@ -137,6 +164,33 @@ export function validate(config: Config): void {
       fail(`models.${role}.model`, 'a model alias or ID');
     }
     if (!EFFORTS.includes(choice.effort)) fail(`models.${role}.effort`, `one of ${EFFORTS.join(', ')}`);
+  }
+  if (config.auto !== undefined) validateAuto(config.auto);
+}
+
+function validateAuto(auto: unknown): void {
+  if (!isObject(auto)) fail('auto', 'an object');
+  const settings = { ...AUTO_DEFAULTS, ...auto } as AutoSettings;
+  const whole = (key: 'maxTasks' | 'maxSessionsPerTask', max: number) => {
+    const value = settings[key];
+    if (!Number.isInteger(value) || value < 1 || value > max) fail(`auto.${key}`, `a whole number from 1 to ${max}`);
+  };
+  const above = (key: 'sessionMinutes' | 'contextLimit' | 'usageLimit', max: number) => {
+    const value = settings[key];
+    if (typeof value !== 'number' || !(value > 0 && value <= max)) fail(`auto.${key}`, `a number above 0, up to ${max}`);
+  };
+  whole('maxTasks', 100);
+  whole('maxSessionsPerTask', 10);
+  above('sessionMinutes', 1440);
+  above('contextLimit', 0.9);
+  above('usageLimit', 100);
+  if (!PERMISSION_MODES.includes(settings.permissionMode)) {
+    fail('auto.permissionMode', `one of ${PERMISSION_MODES.join(', ')}`);
+  }
+  // Each becomes its own argument, so none may look like an option.
+  const tool = (entry: unknown) => typeof entry === 'string' && /^[A-Za-z][^\r\n]*$/.test(entry);
+  if (!Array.isArray(settings.allowedTools) || !settings.allowedTools.every(tool)) {
+    fail('auto.allowedTools', 'a list of tool rules, each starting with a letter');
   }
 }
 

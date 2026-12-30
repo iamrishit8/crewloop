@@ -34,7 +34,7 @@ export function artifacts(config: Config): Artifact[] {
 
   return [
     { path: '.crewloop/config.json', kind: 'config', content: JSON.stringify(config, null, 2) + '\n' },
-    owned('.crewloop/.gitignore', 'runs/\nbackups/\n'),
+    owned('.crewloop/.gitignore', 'runs/\nbackups/\nauto/\n'),
     ...runtime(),
     { path: '.claude/settings.json', kind: 'hooks', content: JSON.stringify(HOOKS) },
     ...agents,

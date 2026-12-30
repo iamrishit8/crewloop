@@ -1,6 +1,6 @@
 # Architecture
 
-The installer, its update, check and removal commands, the enforced loop, project memory, run history and token statistics all exist.
+The installer, its update, check and removal commands, the enforced loop, project memory, run history, token statistics and autonomous mode all exist.
 
 ## Overview
 
@@ -33,6 +33,21 @@ npx crewloop init
 | Templates | `src/templates.ts` | All installed text and Claude Code formats |
 | Writer | `src/writer.ts` | Plan, merge, remove, write and track files |
 
+## Autonomous mode
+
+Part of the npm CLI, not of the installed files. It starts `claude -p` sessions that run the installed workflow (decision 033).
+
+| Component | File | Responsibility |
+|---|---|---|
+| Runner | `src/auto/runner.ts` | Approval, the task loop, limits, moving an unfinished run to a new session |
+| Sessions | `src/auto/session.ts` | Find Claude Code, read its event stream, end its process tree |
+| Setup | `src/auto/setup.ts` | Check the install, read the settings, list the allowed tools |
+| Git | `src/auto/git.ts` | Clean-tree check, the branch and one commit per task |
+| Files | `src/auto/files.ts` | Task list, state, handoff, controls and lock in `.crewloop/auto/` |
+| Commands | `src/auto/commands.ts` | `plan`, `pause`, `stop`, `cancel`, `status` |
+
+It reads and changes run state through the same `runtime/state.js` as the workflow. Controls are a file the runner polls, so no process has to signal another. `.crewloop/auto/` is never committed.
+
 ## Installed workflow
 
 | Component | Responsibility | Uses a model |
@@ -59,7 +74,7 @@ The runtime is written in `src/runtime/`, compiled, and copied into `.crewloop/r
 ## Boundaries
 
 - The config is the source of truth for models, limits and commands.
-- Only the runtime changes run state, in `.crewloop/runs/<id>/state.json`. Agents report results; they don't declare a run passed.
+- Only the runtime, and the autonomous runner through it (to move or cancel a run), changes run state, in `.crewloop/runs/<id>/state.json`. Agents report results; they don't declare a run passed.
 - Agents exchange file paths and short reports, not full transcripts.
 - The hook reads a report from the handback call when present, and from the final message otherwise.
 - A passed stage stores a fingerprint of the content changed since the run's starting commit, so later edits invalidate it and committing alone does not.

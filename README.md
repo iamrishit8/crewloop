@@ -2,7 +2,7 @@
 
 A self-checking agent crew for [Claude Code](https://claude.com/claude-code). Workers build, a tester tries to break it, an evaluator scores it, and failures go back until the work passes.
 
-It runs inside your own Claude Code chat. No API key and no separate service.
+It runs inside your own Claude Code chat. No API key and no separate service. The optional [autonomous mode](#autonomous-mode) starts `claude -p` sessions for you.
 
 > **Early release.** Tried on small tasks on macOS. In the [first benchmark](https://github.com/iamrishit8/crewloop/blob/main/benchmark.md) it cost 1.85 times as much as a plain Claude Code session, and passed no more tasks. Use it for the enforced checks, not to save money.
 
@@ -108,6 +108,35 @@ It is checked between steps (before an agent starts, after its report and at the
 - `decisions.md`: choices that are costly to reverse.
 - `learning.md`: lessons from fixes that passed. Repeats are merged, it holds 40, and each agent gets at most five that match its task.
 
+## Autonomous mode
+
+Crewloop can work through a list of tasks by itself, one fresh `claude -p` session per task, each running the normal loop.
+
+```bash
+npx crewloop auto plan "Add a settings page"   # writes .crewloop/auto/tasks.md for you to edit
+npx crewloop auto run                          # shows the plan and asks before starting
+```
+
+It needs Git, a clean working tree and Crewloop installed. It works on a new branch, `crewloop/auto-<date>`, commits each task whose run finished, and never pushes. While it runs, `auto pause` ends the session after the current step, `auto stop` stops after the current task, `auto cancel` ends it now, and `auto resume` continues a paused or stopped list. `auto status` shows where it is.
+
+**What it may do:** nobody is there to approve anything, so you grant it in advance. By default sessions run with `acceptEdits` and may read, search, edit and write files, start agents, use skills, run Crewloop's script and run your check commands. A session that can edit your test files and run your tests can run any code, so use it only where you would accept that. Your own Claude Code permission settings still apply.
+
+Settings go under `auto` in `.crewloop/config.json`, and are read once when the runner starts:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `maxTasks` | 10 | Tasks in one `run` or `resume` |
+| `maxSessionsPerTask` | 3 | Sessions one task may use |
+| `sessionMinutes` | 60 | Longest session |
+| `contextLimit` | 0.35 | Share of the context window before the task moves to a new session |
+| `usageLimit` | 80 | Percent of your 5-hour limit at which it waits for the reset, or of the weekly limit at which it stops |
+| `permissionMode` | `acceptEdits` | Or `dontAsk` or `auto`; never `bypassPermissions` |
+| `allowedTools` | `[]` | Extra permission rules |
+
+A session that ends without finishing its task gets one retry, then the runner stops and leaves the changes uncommitted. A run that used up its retries or was cancelled stops the list at once. Claude Code is found as `claude` on your `PATH`; set `CLAUDE_BIN` otherwise.
+
+Real unattended runs are not yet verified: it has only been tested against a stand-in for `claude`.
+
 ## Commands
 
 | Command | Does |
@@ -122,6 +151,7 @@ It is checked between steps (before an agent starts, after its report and at the
 | `npx crewloop config <key> <value>` | Set one value, such as `workers 2` or `models.worker.model opus` |
 | `npx crewloop stats` | What each run caught, and tokens per run by agent and model. `--last 10`, `--all` or `--json` |
 | `npx crewloop uninstall` | Remove what Crewloop added. It asks first; `--yes` skips, `--dry-run` previews, `--force` also removes edited files after a backup |
+| `npx crewloop auto <command>` | Work through a task list unattended: `plan`, `run`, `pause`, `stop`, `resume`, `cancel`, `status` |
 | `/crewloop <task>` | Run a task in Claude Code |
 
 Upgrading from 0.1.0: run `npx crewloop@latest update` in your project.

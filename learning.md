@@ -8,3 +8,4 @@ One line each, as `- [area] lesson`. Crewloop merges repeats, keeps 40 and gives
 - [proof] Never link real folders into a sandbox that runs project commands; copy them, and test with a command that deletes dependencies.
 - [git] `git diff` rewrites the index's stat data even with --no-optional-locks; assert index bytes when forcing a refresh.
 - [runtime/hook] When adding a new way a run can pause, check every `status === 'active'` guard, since agents may still be running.
+- [auto] A child in its own process group needs handlers for every terminating signal plus a recorded PID and start time, and a run that gave up must never be reopened.

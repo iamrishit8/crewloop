@@ -1,6 +1,6 @@
 # Flow
 
-Both flows work as described. Choosing the tier, writing the contract and the final criteria check are done by the orchestrator; the runtime enforces the rest.
+The flows work as described. Choosing the tier, writing the contract and the final criteria check are done by the orchestrator; the runtime enforces the rest.
 
 ## Installing
 
@@ -17,7 +17,7 @@ Running `init` again uses the saved config as its defaults. Files you edited are
 - `update` reapplies the saved config without questions. Edited files are kept unless you pass `--force`; `--dry-run` previews.
 - `config` asks the questions again from the saved values, and `config <key> <value>` sets one value without a terminal. Changing `profile` resets the models. Both regenerate the installed files.
 - `doctor` writes nothing. It exits 1 when the workflow is broken (missing files, hooks or `CLAUDE.md` section, invalid config or settings), and only warns about outdated files or linters that check `.crewloop/`.
-- `uninstall` lists what it will do and asks first. It removes unchanged installed files, its hooks, its section, run state, config and manifest, then empty folders. Edited files and notes stay (`--force` removes edited installed files after a backup, but never your notes). Backups stay. If `settings.json` is not valid JSON, or a path leads outside the project, nothing is removed.
+- `uninstall` lists what it will do and asks first. It removes unchanged installed files, its hooks, its section, run state, the autonomous task list and state, config and manifest, then empty folders. Edited files and notes stay (`--force` removes edited installed files after a backup, but never your notes). Backups stay. If `settings.json` is not valid JSON, or a path leads outside the project, nothing is removed.
 
 ## Measuring
 
@@ -114,6 +114,34 @@ A finally rejected report hands over the next step too, saying the report couldn
 It is checked before a Crewloop agent starts, after an accepted report, and at the gate (`gate`, or a `finish` that fails). Over budget, the run is paused, agents are refused, and the message gives the tokens used and the budget and says to ask the user: `resume` or `cancel`. `finish` still works once every stage has passed, as it costs nothing more. `resume` allows one more budget on top of what is used, and from another chat it takes over the newest run its budget paused, still counting the earlier chat.
 
 The budget is checked only between steps, so one agent, or a long stretch of your own session, can overshoot it. The transcript format is internal to Claude Code: with no transcript, or one Crewloop can't read, there is no limit and no error.
+
+## Autonomous mode
+
+`auto plan "<goal>"` starts one read-only session and writes its task list to `.crewloop/auto/tasks.md`. It won't replace an unfinished list without `--force`.
+
+`auto run` needs Git, an installed Crewloop and a clean tree. It shows the tasks, branch, allowed tools and limits, and starts only after approval or `--yes`. It creates `crewloop/auto-<date>` (with a number if taken) and never pushes. The settings and the task list are read once, at approval.
+
+For each task:
+
+1. Write `handoff.md`: tasks done, the last session's `HANDOFF:` text, the next task.
+2. Start `claude -p` with a new session ID, the task and the handoff, telling it to use the skill, not to commit and not to ask questions.
+3. The task is done only if its Crewloop run ended `done`. Then commit everything with a Conventional Commit and tick the task.
+
+The first run a task's session starts is that task's run. An escalated or cancelled run is never revived: the list stops, and `resume` won't revive it either; look at the changes, then `auto cancel`. When the task needs another session, an unfinished run is moved to the new session ID and set active, so its starting commit, baseline, checks and retries stay. A second run started for the same task doesn't count. If there are changes but no run, the runner stops, because a new run would treat them as already there.
+
+| Event | What happens |
+|---|---|
+| Context (input and cache tokens of the latest main-session reply) passes `contextLimit` of the window | The session ends once no agent is working; the task continues in a new one. The window is 200,000 until Claude Code reports it |
+| 5-hour usage at `usageLimit`, or status not `allowed` | The session ends at the next step; the runner waits for the reset (at most five times, at most 6 hours) and continues |
+| Weekly usage at `usageLimit`, or paid overage | The session ends at the next step and the runner stops |
+| No usage reported | It continues, and says usage can't be read |
+| Session ends with the run not done, or passes `sessionMinutes` | One retry, then stop, leaving the changes uncommitted |
+| The task's run escalated or was cancelled | Stop, without reviving it |
+| `maxSessionsPerTask` or `maxTasks` reached, run over its token budget, branch changed, commit fails | Stop |
+
+A step ends when no agent is working and the run's state has changed since the request. Sessions ended by pause or usage don't count against the task.
+
+Controls are written to `.crewloop/auto/control`. `pause` ends the session at the next step and keeps the run. `stop` lets the current task finish. `cancel` kills the session and cancels its run, leaving changes in place. `resume` asks for approval again, stays on the list's branch, and accepts uncommitted changes only when a run covers the current task. Resuming after a stop gives the task its sessions again. A second runner is refused while one is alive; a crashed one is detected by its process ID. Ctrl+C, closing the terminal or a kill signal ends the session with the runner. A runner killed outright can't do that, so the lock records the session's process ID and start time, and the next `run`, `resume`, `plan`, `status` or control ends the orphan. If it can't be shown to be the same process, it is reported and left.
 
 ## What is enforced
 

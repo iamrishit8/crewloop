@@ -1,7 +1,8 @@
 // Drives the installed scripts the way Claude Code would, without any model.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, expect, test, vi } from 'vitest';
 import { fingerprint, notStarted, runChecks, runGate, startingPoint, writeDiff } from '../src/runtime/checks.js';
 import { project } from './helpers.js';
@@ -1188,4 +1189,69 @@ test('a budget pause keeps a still-running worker out of .crewloop/ and other pa
   expect(t.launch('worker')).toContain('over its budget');
   expect(edit('other.js')).toBeDefined();
   expect(edit('.crewloop/config.json')).toBeDefined();
+});
+
+test('with the budget off, no transcript is read', () => {
+  const t = budgeted('small', 0);
+  t.spend(5000);
+  const seen = join(t.claude, 'read');
+  // Notes any read under the transcript folder.
+  const watch = project({
+    'watch.mjs': `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+for (const name of ['readFileSync', 'readdirSync']) {
+  const real = fs[name];
+  fs[name] = (path, ...rest) => {
+    if (String(path).startsWith(process.env.CLAUDE_CONFIG_DIR)) fs.writeFileSync(${JSON.stringify(seen)}, '');
+    return real(path, ...rest);
+  };
+}
+syncBuiltinESMExports();
+`,
+  });
+  const gate = () =>
+    spawnSync(process.execPath, ['--import', pathToFileURL(join(watch, 'watch.mjs')).href, '.crewloop/runtime/cli.js', 'gate'], {
+      cwd: t.root,
+      env: { ...process.env, CLAUDE_CODE_SESSION_ID: SESSION },
+    });
+  gate();
+  expect(existsSync(seen)).toBe(false);
+  const config = join(t.root, '.crewloop/config.json');
+  writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(config, 'utf8')), tokenBudget: 1_000_000 }));
+  gate();
+  expect(existsSync(seen)).toBe(true);
+});
+
+/** The runtime command line as another chat would run it. */
+const elsewhere = (root: string, command: string) =>
+  spawnSync(process.execPath, ['.crewloop/runtime/cli.js', command], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'second' },
+  }).stdout;
+
+test('a run resumed in another chat is named, and pauses on the two chats together', () => {
+  const t = budgeted('trivial', 1000);
+  t.spend(1100);
+  t.cli('gate');
+  expect(elsewhere(t.root, 'resume')).toContain(`Resuming run ${t.state().id}, started in another chat.`);
+  t.spend(600, 'second');
+  expect(elsewhere(t.root, 'gate')).not.toContain('over its budget');
+  t.spend(500, 'second');
+  // Neither chat alone has used 2,100.
+  expect(elsewhere(t.root, 'gate')).toContain('used 2,200 tokens, over its budget of 2,100');
+});
+
+test.each(['blocked', 'unread'])('gate says a held %s warning before the next step', (kind) => {
+  const t = setup();
+  t.cli('start', 'full', 'demo');
+  if (kind === 'blocked') t.agent('worker', 'STATUS: blocked', 'a');
+  else {
+    begin(t, 'a');
+    for (let i = 0; i < 3; i++) t.agent('worker', 'unreadable', 'a');
+  }
+  begin(t, 'b');
+  expect(prompt(t)).toBeUndefined();
+  expect(t.state().handoff).toMatchObject({ [kind]: true, held: true });
+  expect(t.cli('gate')).toMatch(kind === 'blocked' ? /reported it was blocked[\s\S]*Start crewloop/ : /couldn't be read[\s\S]*Start crewloop/);
 });

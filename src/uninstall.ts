@@ -14,6 +14,8 @@ export interface UninstallOptions {
 }
 
 const RUNS = '.crewloop/runs';
+/** The task list and state of `crewloop auto`. */
+const AUTO = '.crewloop/auto';
 const IGNORE = '.crewloop/.gitignore';
 
 export async function uninstall(root: string, options: UninstallOptions): Promise<void> {
@@ -26,15 +28,15 @@ export async function uninstall(root: string, options: UninstallOptions): Promis
   // All planning, including the path checks, happens before anything is touched.
   let changes = planRemoval(root, installed(root), options.force);
   if (readInside(root, MANIFEST) !== undefined) changes.push({ path: MANIFEST, action: 'remove' });
-  const hasRuns = existsSync(checkInside(root, RUNS));
+  const stateful = [RUNS, AUTO].filter((folder) => existsSync(checkInside(root, folder)));
   const backups = checkInside(root, '.crewloop/backups');
   // Backups are never deleted, so keep the file that stops them being committed.
   const keepIgnore = existsSync(backups) || changes.some((c) => c.backup);
   if (keepIgnore) changes = changes.filter((c) => c.path !== IGNORE || c.action !== 'remove');
 
   const pending = changes.filter((c) => c.action !== 'keep');
-  show(pending, changes, hasRuns, options);
-  if (pending.length === 0 && !hasRuns) return p.outro('Nothing to remove.');
+  show(pending, changes, stateful, options);
+  if (pending.length === 0 && stateful.length === 0) return p.outro('Nothing to remove.');
   if (options.dryRun) return p.outro('Dry run: nothing was removed.');
 
   try {
@@ -47,7 +49,7 @@ export async function uninstall(root: string, options: UninstallOptions): Promis
   }
 
   writeFiles(root, changes);
-  if (hasRuns) rmSync(join(root, RUNS), { recursive: true, force: true });
+  for (const folder of stateful) rmSync(join(root, folder), { recursive: true, force: true });
   prune(root, [...pending.filter((c) => c.action === 'remove').map((c) => c.path), `${RUNS}/x`]);
   p.outro('Removed. Restart Claude Code.');
 }
@@ -72,9 +74,9 @@ function installed(root: string) {
   }
 }
 
-function show(pending: Change[], changes: Change[], hasRuns: boolean, options: UninstallOptions): void {
+function show(pending: Change[], changes: Change[], stateful: string[], options: UninstallOptions): void {
   const lines = pending.map((c) => `${c.action.padEnd(7)} ${c.path}${c.backup ? ' (backup kept)' : ''}`);
-  if (hasRuns) lines.push(`remove  ${RUNS}/`);
+  lines.push(...stateful.map((folder) => `remove  ${folder}/`));
   if (lines.length) p.note(lines.join('\n'), 'Changes');
   const kept = changes.filter((c) => c.action === 'keep');
   if (kept.length) {
