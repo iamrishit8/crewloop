@@ -60,8 +60,10 @@ if (does.start && (does.again || !prompt.includes('cli.js status'))) cli('start'
 if (does.change !== false) writeFileSync('change-' + count + '.txt', 'x');
 if (does.switch) spawnSync('git', ['checkout', '-q', '-b', 'other']);
 if (does.leave) {
-  const late = "setTimeout(() => require('fs').writeFileSync('late.txt', 'x'), 500)";
-  spawn(process.execPath, ['-e', late], { stdio: 'ignore' }).unref();
+  // Outlives the session unless the runner ends it. The ID is kept outside the project.
+  const left = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
+  writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, '..', 'left.pid'), String(left.pid));
+  left.unref();
 }
 if (does.spend) {
   const folder = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'p');
@@ -483,8 +485,16 @@ test.skipIf(process.platform === 'win32')('what a session leaves running is ende
   const t = setup([{ ...DONE, leave: true }], ['one']);
   const { out, code } = auto(t, 'run', '--yes');
   expect(code, out).toBe(0);
-  await new Promise((done) => setTimeout(done, 1500));
-  expect(existsSync(join(t.root, 'late.txt'))).toBe(false);
+  const pid = Number(readFileSync(join(t.stub, 'left.pid'), 'utf8'));
+  // Signal 0 only asks whether it is there. It can linger a moment until it is reaped.
+  const running = () => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  await expect.poll(running, { timeout: 5000 }).toBe(false);
 });
 
 test.skipIf(process.platform === 'win32')('a group whose leader is gone is reported, not killed', async () => {
