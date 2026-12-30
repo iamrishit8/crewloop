@@ -174,7 +174,7 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 - [x] Run Graphify on the finished repo and commit the project graph
 - [x] Final pass on `architecture.md` and `flow.md`
 - [ ] Trial on several real projects
-- [x] Publish to npm after owner approval (0.1.0, 0.2.0)
+- [x] Publish to npm after owner approval (0.1.0; 0.2.0 awaits the publish code)
 
 **Exit:** a new user goes from `npx crewloop init` to a finished run using only the README.
 
