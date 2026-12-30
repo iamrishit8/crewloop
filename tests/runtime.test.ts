@@ -663,3 +663,100 @@ test.each(['', 'Parts: code.js\n', 'Part 1: src/*.js\n', 'Part 1: code.js\nPart 
 test('a readable contract gives no ownership warning', () => {
   expect(owned().cli('gate')).not.toContain('ownership');
 });
+
+/** A solo run with its change made by the main session. */
+function solo(...flags: string[]) {
+  const t = setup();
+  t.cli('start', 'solo', 'demo', ...flags);
+  const write = (code: string) => writeFileSync(join(t.root, 'code.js'), code);
+  write('export const value = 2;\n');
+  return { ...t, write };
+}
+
+test('a solo run finishes after the gate and a passing review, not before', () => {
+  const t = solo();
+  expect(t.launch('evaluator')).toContain('Too early');
+  expect(t.cli('gate')).toContain('Start crewloop-evaluator');
+  expect(t.cli('finish')).toContain('Start crewloop-evaluator');
+  expect(t.state().status).toBe('active');
+  expect(t.launch('evaluator')).toBeUndefined();
+  t.agent('evaluator', ratings(90));
+  expect(t.cli('finish')).toContain('Run complete: solo tier, 0 retries, score 90');
+});
+
+test('a failed solo review uses one retry, and passes once the code is fixed', () => {
+  const t = solo();
+  t.cli('gate');
+  t.agent('evaluator', { ...ratings(70), fixes: ['name it better'] });
+  expect(t.cli('status')).toMatch(/Fix these yourself[\s\S]*name it better/);
+  expect(t.stop().reason).toContain('Fix these yourself');
+  // The same code gets no second review, and checking it again costs nothing.
+  expect(t.cli('gate')).toMatch(/already failed this code[\s\S]*name it better/);
+  expect(t.launch('evaluator')).toContain('already failed this code');
+  t.agent('evaluator', ratings(100), 'second');
+  expect(t.state().passed.evaluate).toBeUndefined();
+  t.agent('evaluator', ratings(70), 'third');
+  expect(t.state().retries).toBe(1);
+
+  t.write('export const value = 3;\n');
+  t.cli('gate');
+  expect(t.launch('evaluator')).toBeUndefined();
+  t.agent('evaluator', ratings(90));
+  expect(t.cli('finish')).toContain('Run complete: solo tier, 1 retries');
+});
+
+test('repeated solo failures count once per change, then escalate', () => {
+  const t = solo();
+  t.write('BUG\n');
+  t.cli('gate');
+  t.cli('gate');
+  expect(t.state().retries).toBe(1);
+  for (let i = 0; i < 2; i++) {
+    t.write(`export const value = ${i + 3};\n`);
+    t.cli('gate');
+    t.agent('evaluator', ratings(10));
+  }
+  expect(t.state()).toMatchObject({ status: 'active', retries: 3 });
+  t.write('BUG again\n');
+  expect(t.cli('gate')).toContain('Out of retries');
+  expect(t.state().status).toBe('escalated');
+});
+
+test('solo runs start no worker or tester', () => {
+  const t = solo();
+  for (const name of ['worker', 'tester']) {
+    expect(t.launch(name)).toMatch(new RegExp(`Solo runs have no crewloop-${name}[\\s\\S]*cli.js gate`));
+  }
+  expect(t.cli('gate')).not.toContain('ownership');
+});
+
+test('a solo run needs proof of its fix only with --fix', () => {
+  const finish = (t: ReturnType<typeof solo>) => {
+    t.cli('gate');
+    t.agent('evaluator', ratings(90));
+    return t.cli('finish');
+  };
+  expect(finish(solo())).toContain('Run complete');
+  const t = solo('--fix');
+  expect(finish(t)).toContain('No test was added or changed');
+  expect(finish(t)).toContain('No test was added or changed');
+  expect(t.state().retries).toBe(1);
+});
+
+test.each([
+  '## Part 1: code.js\n',
+  '**Part 1**: code.js\n',
+  'Part 1 (api): code.js\n',
+  '- Part 1: code.js\nPart 2 - docs/\n',
+])('a line that starts like a part line but does not parse (%j) leaves workers unrestricted', (contract) => {
+  const t = owned(contract);
+  expect(t.worker('other.js')).toBeUndefined();
+  expect(t.cli('gate')).toContain('file ownership is not enforced');
+});
+
+test('an existing folder listed without a slash is a folder', () => {
+  const t = owned('Part 1: src\r\nPart 2: docs/\r\n');
+  mkdirSync(join(t.root, 'src'));
+  expect(t.worker('src/a.js')).toBeUndefined();
+  expect(t.worker('other.js')).toContain('only: src/.');
+});

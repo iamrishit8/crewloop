@@ -16,9 +16,10 @@ Read `.crewloop/config.json` for `workers`, then run `start <tier> <short-name>`
 |---|---|
 | trivial | Typo, copy change: make it yourself, then `finish` |
 | small | Contained bug fix |
+| solo | A change you could write yourself that still deserves an independent review. No workers or tester |
 | full | New feature or risky change. Always for authentication, payments, data migrations and security |
 
-A bug fix needs a test that fails without it, which `finish` checks; in the full tier add `--fix` to `start`. If no test can show it, run `prove --skip "<reason>"`.
+A bug fix needs a test that fails without it, which `finish` checks; in the solo and full tiers add `--fix` to `start`. If no test can show it, run `prove --skip "<reason>"`.
 
 ## 2. Contract
 

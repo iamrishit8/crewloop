@@ -34,6 +34,7 @@ Request → pick a tier → write acceptance criteria
 |---|---|---|
 | Trivial | Typo, copy change | Your session and the gate |
 | Small | Contained bug fix | 1 worker, gate, tester |
+| Solo | A change you could write yourself that still deserves a review | Your session, gate, evaluator |
 | Full | Feature or risky change | Workers, gate, tester, evaluator |
 
 The **gate** is your own commands, run by a script: type-check, lint and test, then any custom checks in the order they appear in `.crewloop/config.json`. Add one with `npx crewloop config commands.build "npm run build"`, and remove it with an empty value. All checks in one gate run share 9 minutes. Checks also run when a run starts; one that already fails doesn't fail the gate until it has passed once, so new breakage inside it isn't caught.
@@ -43,7 +44,7 @@ The **gate** is your own commands, run by a script: type-check, lint and test, t
 Hooks and scripts, not just prompts:
 
 - A bug fix needs proof: a changed test must fail on the code the run started from (see below).
-- Testing can't start before the gate passes, and evaluation can't start before testing passes.
+- Testing can't start before the gate passes, and evaluation can't start before testing passes. In the solo tier, evaluation needs only the gate, and workers and testers are refused.
 - The score is calculated by code. The default pass mark is 80, and any unmet criterion or critical issue fails.
 - Changing code after a stage passed makes that stage run again (Git projects).
 - A run isn't complete until every stage for its tier has passed.
@@ -64,7 +65,7 @@ It cannot stop:
 
 ### Proof of a fix
 
-For small runs, and full runs started with `--fix`, `finish` copies the starting commit to a temporary folder, runs your `test` command there, adds your changed tests and runs it again. The second run must fail. Your working tree and Git index are not touched.
+For small runs, and solo and full runs started with `--fix`, `finish` copies the starting commit to a temporary folder, runs your `test` command there, adds your changed tests and runs it again. The second run must fail. Your working tree and Git index are not touched.
 
 Limits:
 

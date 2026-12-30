@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export type Tier = 'trivial' | 'small' | 'full';
+export type Tier = 'trivial' | 'small' | 'solo' | 'full';
 export type Stage = 'build' | 'gate' | 'test' | 'evaluate';
 export type Status = 'active' | 'paused' | 'done' | 'escalated' | 'cancelled';
 
@@ -17,7 +17,7 @@ export interface Caught {
 export interface Run {
   id: string;
   tier: Tier;
-  /** A full-tier bug fix, which needs proof like a small one. */
+  /** A solo or full-tier bug fix, which needs proof like a small one. */
   fix?: boolean;
   /** Why this run needs no proof of its fix. */
   skipProof?: string;
@@ -37,8 +37,10 @@ export interface Run {
   failures: string[];
   /** Every failure counted against the run, by the stage that found it. Unset in runs saved by 0.2.0. */
   caught?: Caught[];
-  /** Set once a failure is counted, until a worker builds again. */
+  /** Set once a failure is counted, until a worker builds again; in solo runs, until the gate passes. */
   awaitingFix: boolean;
+  /** Solo runs: the code each stage last failed on, so that repeating it isn't counted again. */
+  failedOn?: Partial<Record<Caught['stage'], { tree: string; failures: string[] }>>;
   score?: number;
   /** Consecutive blocked stops with no progress, so a user is never trapped. */
   stalls: number;

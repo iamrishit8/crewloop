@@ -40,6 +40,7 @@ The orchestrator is the user's main Claude Code session. It picks the smallest t
 |---|---|---|
 | Trivial | Typo, copy change | Main session + gate |
 | Small | Contained bug fix | 1 worker + gate + tester |
+| Solo | A change the session could write itself that still deserves a review | Main session + gate + evaluator |
 | Full | New feature, risky change | Up to the configured workers (default 3, at most 5) + gate + tester + evaluator + final check |
 
 Changes to authentication, payments, data migrations or security always use Full.
@@ -195,7 +196,7 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 
 ## Phase 9: Lower cost
 
-- [ ] Solo tier: the main session writes the code, then the gate and one independent reviewer check it
+- [x] Solo tier: the main session writes the code, then the gate and one independent reviewer check it
 - [ ] Fewer orchestration turns: scripts hand over the next step, so `status` isn't needed after every agent
 - [ ] Token budget per run: pause and ask the user when it is exceeded. First decide how to count tokens, since decision 030 keeps transcripts out of the installed workflow
 

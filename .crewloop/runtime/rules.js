@@ -2,6 +2,7 @@
 export const REQUIRED = {
     trivial: ['gate'],
     small: ['build', 'gate', 'test'],
+    solo: ['gate', 'evaluate'],
     full: ['build', 'gate', 'test', 'evaluate'],
 };
 /** A stage counts only if the code hasn't changed since. An empty fingerprint means no Git. */
@@ -18,12 +19,15 @@ export function nextStep(run, settings, tree) {
     if (run.status === 'escalated') {
         return 'Out of retries. Stop and tell the user what was tried and what still fails.';
     }
+    const list = (failures) => failures.map((f) => `- ${f}`).join('\n');
+    if (run.awaitingFix && run.tier === 'solo')
+        return `Fix these yourself, then run: ${CLI} gate\n${list(run.failures)}`;
     if (run.awaitingFix) {
         const { model, effort } = settings.models.finalRetry;
         const who = run.retries >= settings.maxRetries
             ? `Last retry: start a new crewloop-worker with model "${model}" and effort "${effort}"`
             : 'Resume the same worker with SendMessage';
-        return `${who}. Send it only these failures:\n${run.failures.map((f) => `- ${f}`).join('\n')}`;
+        return `${who}. Send it only these failures:\n${list(run.failures)}`;
     }
     switch (missing(run, tree)[0]) {
         case 'build':
@@ -33,18 +37,27 @@ export function nextStep(run, settings, tree) {
         case 'test':
             return 'Start crewloop-tester with the contract.md and changes.diff paths.';
         case 'evaluate':
+            if (failedReview(run, tree)) {
+                return `The review already failed this code. Change it to fix these, then run: ${CLI} gate\n${list(run.failedOn.evaluate.failures)}`;
+            }
             return 'Start crewloop-evaluator with the contract.md and changes.diff paths.';
         default:
             return `Check each acceptance criterion yourself, then run: ${CLI} finish`;
     }
 }
-/** Records one failed attempt. Repeat checks before a fix don't use up retries. */
-export function fail(run, settings, stage, failures) {
+/** A solo reviewer doesn't get a second look at code it failed. Always false without Git. */
+export const failedReview = (run, tree) => tree !== '' && run.failedOn?.evaluate?.tree === tree;
+/** Records one failed attempt, found on `tree`. Repeat checks before a fix don't use up retries. */
+export function fail(run, settings, stage, failures, tree) {
     run.failures = failures;
     delete run.passed.gate;
     delete run.passed.test;
     delete run.passed.evaluate;
-    if (run.awaitingFix)
+    // No worker reports a fix in a solo run, so there changed code is what makes a failure new.
+    const repeated = run.tier === 'solo' && tree ? run.failedOn?.[stage]?.tree === tree : run.awaitingFix;
+    if (run.tier === 'solo')
+        (run.failedOn ??= {})[stage] = { tree, failures };
+    if (repeated)
         return;
     (run.caught ??= []).push({ stage, failures });
     // Trivial runs have no worker to wait for, so each failed check counts.

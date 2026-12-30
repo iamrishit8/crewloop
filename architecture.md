@@ -41,7 +41,7 @@ npx crewloop init
 | Skill | Explain how to orchestrate a run | Read by the session |
 | Worker | Implement its part of the contract | Yes |
 | Tester | Add tests and look for bugs | Yes |
-| Evaluator | Rate the work; has no edit tools | Yes |
+| Evaluator | Rate the work; has no edit tools. The only agent in a solo run | Yes |
 | Scout (optional) | Locate relevant files | Yes |
 | `runtime/cli.js` | Start, gate, finish, pause and cancel runs | No |
 | `runtime/hook.js` | Order stages, keep agents to their files, read reports, block early stops | No |

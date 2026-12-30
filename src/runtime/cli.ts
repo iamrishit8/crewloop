@@ -15,7 +15,7 @@ const [command, ...args] = process.argv.slice(2);
 
 function open(): Run {
   const run = currentRun(root, session);
-  if (!run || !isOpen(run)) stop('No open run. Start one with: start <trivial|small|full> <name>');
+  if (!run || !isOpen(run)) stop('No open run. Start one with: start <trivial|small|solo|full> <name>');
   return run;
 }
 
@@ -43,7 +43,7 @@ const next = (run: Run) => console.log(nextStep(run, loadSettings(root), fingerp
 
 function start(words: string[]): void {
   const [tier, name = 'task'] = words.filter((word) => word !== '--fix');
-  if (tier !== 'trivial' && tier !== 'small' && tier !== 'full') stop('Tier must be trivial, small or full.');
+  if (tier !== 'trivial' && tier !== 'small' && tier !== 'solo' && tier !== 'full') stop('Tier must be trivial, small, solo or full.');
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'task';
   const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
   const { commands } = loadSettings(root);
@@ -68,13 +68,14 @@ function start(words: string[]): void {
   }
   if (unfinished.length) console.log(`Could not finish: ${unfinished.join(', ')}. The gate will fail unless they can run to the end.`);
   if (tier === 'trivial') console.log('Make the change, then run: node .crewloop/runtime/cli.js finish');
+  else if (tier === 'solo') console.log('Write contract.md (no Parts) in that folder, make the change yourself, then run: node .crewloop/runtime/cli.js gate');
   else console.log('Write contract.md in that folder, then start crewloop-worker.');
 }
 
 /** Runs the project's checks and records the result. */
 function gate(run: Run, budget?: number): Run {
   const settings = loadSettings(root);
-  if (run.tier !== 'trivial' && !readParts(root, run.id).size) {
+  if ((run.tier === 'small' || run.tier === 'full') && !readParts(root, run.id).size) {
     console.log('Warning: file ownership is not enforced. contract.md needs lines like "Part 1: src/a.ts, src/api/".');
   }
   const before = fingerprint(root, run.base);
@@ -86,13 +87,16 @@ function gate(run: Run, budget?: number): Run {
     if (excused.length) {
       console.log(`Still failing, as before this run: ${excused.join(', ')}. If the task was to fix that, it isn't fixed.`);
     }
-    // Checks may write files of their own; that doesn't undo stages that already passed.
+    // Checks may write files of their own; that doesn't undo stages that already passed or failed.
     for (const stage of ['test', 'evaluate'] as const) {
       if (before && fresh.passed[stage] === before) fresh.passed[stage] = after;
     }
+    const reviewed = fresh.failedOn?.evaluate;
+    if (before && reviewed?.tree === before) reviewed.tree = after;
     if (failure) {
       console.log(failure);
-      fail(fresh, settings, 'gate', [failure]);
+      fail(fresh, settings, 'gate', [failure], before);
+      if (fresh.failedOn?.gate) fresh.failedOn.gate.tree = after;
       return;
     }
     if (passed.length) console.log(`Gate passed: ${passed.join(', ')}.`);
@@ -132,7 +136,7 @@ function finish(): void {
 
 /** Sends a fix back if its tests don't show it. Returns what to list when nothing could be shown. */
 function proof(run: Run, deadline: number): string[] {
-  if (run.tier !== 'small' && !(run.tier === 'full' && run.fix)) return [];
+  if (run.tier !== 'small' && !(run.fix && run.tier !== 'trivial')) return [];
   if (run.skipProof) {
     console.log(`Proof of the fix skipped: ${run.skipProof}`);
     return [];
@@ -148,7 +152,8 @@ function proof(run: Run, deadline: number): string[] {
   }
   if (result.kind === 'failed') {
     console.log(result.why);
-    next(update(run, (fresh) => fail(fresh, settings, 'proof', [result.why])));
+    const tree = fingerprint(root, run.base);
+    next(update(run, (fresh) => fail(fresh, settings, 'proof', [result.why], tree)));
     process.exit(1);
   }
   const note = `No proof of the fix: ${result.why}.`;
@@ -162,7 +167,7 @@ function skipProof([flag, ...words]: string[]): void {
   next(
     update(open(), (run) => {
       run.skipProof = reason;
-      // A failed proof no longer needs a worker.
+      // A failed proof no longer needs a fix.
       if (run.caught?.at(-1)?.stage === 'proof') run.awaitingFix = false;
     }),
   );

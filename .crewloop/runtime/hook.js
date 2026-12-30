@@ -9,7 +9,7 @@ import { fingerprint } from './checks.js';
 import { relevantLessons } from './memory.js';
 import { inProject, owns, readParts } from './ownership.js';
 import { TEST_FILE } from './proof.js';
-import { fail, holds, judge, missing, nextStep } from './rules.js';
+import { fail, failedReview, holds, judge, missing, nextStep } from './rules.js';
 import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, runsDir, save } from './state.js';
 const MAX_REJECTED = 2;
 const MAX_STALLS = 3;
@@ -78,13 +78,16 @@ function beforeTool(root, event, run) {
     if (!agent?.startsWith('crewloop-') || agent === 'crewloop-scout')
         return;
     if (!run || !isOpen(run)) {
-        return deny('No Crewloop run is open. Start one first: node .crewloop/runtime/cli.js start <small|full> <name>');
+        return deny('No Crewloop run is open. Start one first: node .crewloop/runtime/cli.js start <small|solo|full> <name>');
     }
     const settings = loadSettings(root);
     const tree = fingerprint(root, run.base);
     const step = () => nextStep(run, settings, tree);
     if (run.status !== 'active')
         return deny(step());
+    const solo = run.tier === 'solo';
+    if (solo && agent !== 'crewloop-evaluator')
+        return deny(`Solo runs have no ${agent}: you write the code. ${step()}`);
     if (agent === 'crewloop-worker') {
         const model = settings.models.finalRetry.model;
         if (run.awaitingFix && run.retries >= settings.maxRetries && event.tool_input?.model !== model) {
@@ -92,8 +95,8 @@ function beforeTool(root, event, run) {
         }
         return;
     }
-    const needs = agent === 'crewloop-tester' ? 'gate' : 'test';
-    if (run.awaitingFix || !holds(run, needs, tree))
+    const needs = agent === 'crewloop-tester' || solo ? 'gate' : 'test';
+    if (run.awaitingFix || !holds(run, needs, tree) || (solo && failedReview(run, tree)))
         deny(`Too early for ${agent}. ${step()}`);
 }
 /** Gives a starting agent only the lessons that match its task. */
@@ -151,7 +154,7 @@ function agentStopped(root, event, run) {
         (fresh.notes ??= {})[agent === 'crewloop-tester' ? 'test' : 'evaluate'] = verdict.notes ?? [];
         if (verdict.kind === 'fail') {
             fresh.score = verdict.score ?? fresh.score;
-            fail(fresh, settings, agent === 'crewloop-tester' ? 'test' : 'evaluate', verdict.failures);
+            fail(fresh, settings, agent === 'crewloop-tester' ? 'test' : 'evaluate', verdict.failures, tree);
         }
         else if (agent === 'crewloop-tester') {
             fresh.passed.test = tree;
@@ -159,7 +162,7 @@ function agentStopped(root, event, run) {
             if (verdict.testsAdded)
                 delete fresh.passed.gate;
         }
-        else {
+        else if (!failedReview(fresh, tree)) {
             fresh.score = verdict.score;
             fresh.passed.evaluate = tree;
         }

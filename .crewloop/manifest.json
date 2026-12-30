@@ -4,17 +4,17 @@
     ".crewloop/.gitignore": "ecf461125b406644e892c39db617e6fc3dd4f4109bc635bbb665f1010d1f47ae",
     ".crewloop/runtime/package.json": "5a065fe7d8eab2a582f428e11c2ea63aaf70607a54f69cfd5c711b5c53d91b32",
     ".crewloop/runtime/state.js": "68f0dffaf103417225ec0e22c30b2005d84861e27e3075ca07c28ba2732a0cdb",
-    ".crewloop/runtime/rules.js": "8097fca90f2125346187384973b94194ce2b93967a319c7ace5d3da7290d3c10",
+    ".crewloop/runtime/rules.js": "8da32ab01033babf88b452fe387f4ebbbe2ac78b5e06e5901cd347625ebed7ae",
     ".crewloop/runtime/checks.js": "93f652289b92feda899fec0cdfc75ba08f2140480233b68d1212906c911ff297",
     ".crewloop/runtime/memory.js": "f7c4877f9e2ee5211b0c86211e7a47dadb66562227f9cbb1b818723bb072c5ac",
     ".crewloop/runtime/proof.js": "def8c54edf14bb1dacd91401f69e69f7bc28d57ed273d1bb02495d309972cab3",
-    ".crewloop/runtime/ownership.js": "6e45107533c5ed23f2985bb08eae9b86e1c1888d57399ecec0daa9681ad0c8b6",
-    ".crewloop/runtime/cli.js": "07df8e244da2680290d171b86d4061f506cb10fded8bbb0dfb2575801bce4e76",
-    ".crewloop/runtime/hook.js": "7eecbd96e24db0790acb4e0d23b5e6f837e496d3e57be722e3a1fd9a58ec5a26",
+    ".crewloop/runtime/ownership.js": "9368378ab019c278a28ddfa33c7235562b5fe64a9e73dda657dd9194c4765775",
+    ".crewloop/runtime/cli.js": "9e51bb99867a981b27ae6a47e905eb67c20a2f85847523ccf65d45709c75f03d",
+    ".crewloop/runtime/hook.js": "60140fe264c8a567c2882bba9026d0756a2dd9d69d8f6ac0b8dbebb0a865e20a",
     ".claude/agents/crewloop-worker.md": "447bd6af948cdd63851aa55d7f92bd45fb143dfbc75b268ed9af9d1a4d0c0407",
     ".claude/agents/crewloop-tester.md": "91fae7ff95942ee50715dcbc6f7feb08834c0c2567c8da57016de94d04079715",
     ".claude/agents/crewloop-evaluator.md": "410f11479642bee80c606361dfd958b8fcec2d4467e9025d1d6ce6a4cb120af1",
-    ".claude/skills/crewloop/SKILL.md": "8b2848c495f5d15cc61728823988db31ec7a5a810e255e64141421083e6d1324",
+    ".claude/skills/crewloop/SKILL.md": "267795f0ffe80d3d87fc5077912e1a8fb56c80feb6f9a326b3fcffbe023e3dcb",
     "CLAUDE.md": "5cca6ed195dedfbdf1dfa5592a464dabc3ee90452c36ad5c7273e00232758215"
   }
 }

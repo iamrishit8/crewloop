@@ -1,5 +1,5 @@
 /** Who may edit what: the contract's Part lines, and where a path really leads. */
-import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readlinkSync, statSync } from 'node:fs';
 import { dirname, join, posix, resolve, sep } from 'node:path';
 import { within } from './proof.js';
 import { runDir } from './state.js';
@@ -27,6 +27,10 @@ function entry(raw: string): string | undefined {
   return path === '.' || path === './' || path.startsWith('..') || path.startsWith('/') ? undefined : path;
 }
 
+/** A line meant to give a worker its files, however it is dressed up. */
+const PART_START = /^[ \t]*(?:#+[ \t]*)?(?:(?:[-*+]|\d+[.)])[ \t]+)?[*_]*Part[ \t]+\d/i;
+const PART_LINE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?Part[ \t]+(\d+)[ \t]*:(.*)$/i;
+
 /**
  * The paths of each `Part <n>: <path>, <path>` line, read afresh each time. Empty, so nothing is
  * enforced, without a contract or if any such line can't be read: a guess could trap a worker.
@@ -35,11 +39,15 @@ export function readParts(root: string, id: string): Map<number, string[]> {
   const parts = new Map<number, string[]>();
   const contract = join(runDir(root, id), 'contract.md');
   if (!existsSync(contract)) return parts;
-  const lines = readFileSync(contract, 'utf8').matchAll(/^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?Part[ \t]+(\d+)[ \t]*:(.*)$/gim);
-  for (const [, number, list] of lines) {
-    const paths = list!.split(',').map((p) => p.trim()).filter(Boolean).map(entry);
+  // Without its slash, a folder would match no file inside it.
+  const folder = (path: string) =>
+    !path.endsWith('/') && statSync(join(root, path), { throwIfNoEntry: false })?.isDirectory() ? `${path}/` : path;
+  for (const line of readFileSync(contract, 'utf8').split(/\r?\n/)) {
+    if (!PART_START.test(line)) continue;
+    const [, number, list = ''] = PART_LINE.exec(line) ?? [];
+    const paths = list.split(',').map((p) => p.trim()).filter(Boolean).map(entry);
     if (!paths.length || paths.includes(undefined)) return new Map();
-    parts.set(Number(number), [...(parts.get(Number(number)) ?? []), ...(paths as string[])]);
+    parts.set(Number(number), [...(parts.get(Number(number)) ?? []), ...(paths as string[]).map(folder)]);
   }
   return parts;
 }

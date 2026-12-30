@@ -35,6 +35,10 @@ flowchart TD
     TG -->|No| T
     TG -->|Yes| Z[Done]
     B -->|Small or Full| C[Write contract]
+    B -->|Solo| S[Write contract, edit in main session]
+    S --> SG{Gate and reviewer pass?}
+    SG -->|No| S
+    SG -->|Yes| Z
     C --> D[Workers build]
     D --> E{Gate passes?}
     E -->|Yes| F{Tester passes?}
@@ -50,7 +54,11 @@ flowchart TD
     R -->|No| U[Ask the user]
 ```
 
-The retry limit also applies to the Trivial tier.
+The retry limit also applies to the Trivial and Solo tiers.
+
+### Solo
+
+The main session writes the code, then runs the gate, then `crewloop-evaluator` reviews it with the same report and score as in the full tier. There is no worker or tester, and no final check stage is enforced. Failures go back to the main session. Each failed gate or review counts once: repeating it on unchanged code costs nothing, and the reviewer is not started again on code it failed, so change the code first (Git projects). After the retry limit the run escalates.
 
 ## The gate
 
@@ -69,7 +77,7 @@ What this cannot catch:
 
 ## Proof of a fix
 
-Small runs, and full runs started with `--fix`, need proof. `finish` runs it after the gate passes, and that gate is the "passes on the new code" half.
+Small runs, and solo and full runs started with `--fix`, need proof. `finish` runs it after the gate passes, and that gate is the "passes on the new code" half.
 
 1. Test files are paths changed or added since the starting commit that are under `test/`, `tests/`, `spec/` or `__tests__/`, or named `*.test.*`, `*.spec.*`, `*_test.*` or `test_*.py`. None added or changed fails the proof.
 2. The starting commit is written to a temporary folder through a temporary index. Ignored `node_modules`, `.venv` and `vendor` folders are copied into it (cloned where the filesystem can), and links that name the repository by absolute path are pointed into the copy.
@@ -94,7 +102,9 @@ A short file written before any code. It contains the goal, testable acceptance 
 | Attempt | What happens |
 |---|---|
 | Start an agent with no open run | Denied |
-| Start the tester before the gate passes, or the evaluator before the tester | Denied |
+| Start the tester before the gate passes, or the evaluator before the tester (solo: before the gate) | Denied |
+| Start a worker or tester in a solo run | Denied, with the next step |
+| Start the evaluator in a solo run on code it already failed | Denied (Git projects) |
 | End the session with stages missing | Blocked; after three blocks with no progress, the run is paused and the user told |
 | Send a malformed report | Sent back, at most twice; the stage stays unpassed |
 | Change code after a stage passed | That stage must run again (Git projects) |
@@ -109,7 +119,7 @@ A short file written before any code. It contains the goal, testable acceptance 
 
 The contract has a line per worker, `Part <n>: <path>, <path>`, optionally as a list item and with backticks. A path is a file, or a folder ending in `/` or `/**`; there are no other globs. The hook reads the contract on every edit, during an active run of this chat only, and compares where the path really leads, through `..` and links. Paths outside the project are allowed.
 
-A worker's first allowed edit claims the part holding that file, and later edits must stay in it. A path listed in two parts claims neither. Test files are the same ones the proof of a fix counts. With no contract, no `Part` lines, or one that can't be read, workers are not restricted and `gate` prints a warning in small and full runs. The tester and `.crewloop/` rules still apply.
+A worker's first allowed edit claims the part holding that file, and later edits must stay in it. A path listed in two parts claims neither. Test files are the same ones the proof of a fix counts. With no contract, no `Part` lines, or one that can't be read, workers are not restricted and `gate` prints a warning in small and full runs. Any line that starts like a part line (with a heading, list or bold marker) but can't be read counts as unreadable. A listed folder that exists needs no slash. The tester and `.crewloop/` rules still apply.
 
 What this cannot stop:
 
@@ -121,6 +131,8 @@ What this cannot stop:
 The tester marks each failure `serious` (breaks a criterion, wrong results, data loss, a crash or a security hole) or `minor` (everything else). Only serious ones fail the stage and go back to the worker; a failure with no severity counts as serious. A passing evaluator's `fixes` count as minor. `finish` lists the minor issues from each reviewer's last report as not fixed. Severity is the reviewer's judgement: no script checks it. Gate failures are always serious.
 
 ## Retrying
+
+In crew runs:
 
 1. Only failed items go back to the worker.
 2. The first two retries resume the same worker where possible.
