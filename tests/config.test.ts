@@ -23,6 +23,7 @@ test.each([
   { profile: 'cheap' },
   { version: 2 },
   { commands: { test: 'a\nb' } },
+  { commands: { 'e2e tests': 'x' } },
   { models: { worker: { model: 'sonnet\ntools: Bash', effort: 'low' } } },
 ])('rejects %j', (value) => {
   expect(() => parse(value)).toThrow('config.json');

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Custom checks: the gate runs any named command in the config, such as `build` or end-to-end tests. Set one with `config commands.<name> "<cmd>"`.
+- All checks in one gate run share a 9 minute budget, so a slow gate fails instead of being killed.
+
 ## 0.2.0 (2026-12-30)
 
 - `stats`: tokens by run, agent and model.

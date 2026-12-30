@@ -43,22 +43,36 @@ export function writeDiff(root: string, target: string): void {
   writeFileSync(target, text);
 }
 
-/** Runs the configured commands, stopping at the first failure. */
-export function runGate(root: string, commands: Record<string, string>): { failure?: string; ran: string[] } {
+/**
+ * Runs the configured commands, stopping at the first failure. They share one time budget, kept under
+ * the 10 minute tool timeout so that a slow gate reports a failure instead of being killed.
+ */
+export function runGate(
+  root: string,
+  commands: Record<string, string>,
+  budget = 540_000,
+): { failure?: string; ran: string[] } {
   const ran: string[] = [];
-  for (const name of ['typecheck', 'lint', 'test']) {
+  const deadline = Date.now() + budget;
+  for (const name of new Set(['typecheck', 'lint', 'test', ...Object.keys(commands)])) {
     const command = commands[name];
     if (!command) continue;
+    const timeout = deadline - Date.now();
+    // spawnSync reads 0 as no timeout.
+    if (timeout <= 0) return { ran, failure: `${name} failed (${command}):\nNot run: the gate's time budget ran out.` };
     ran.push(name);
     const result = spawnSync(command, {
       cwd: root,
       shell: true,
       encoding: 'utf8',
-      timeout: 540_000,
+      timeout,
+      // SIGTERM can be ignored, which would overrun the budget.
+      killSignal: 'SIGKILL',
       maxBuffer: 64 * 1024 * 1024,
       env: { ...process.env, CI: 'true', FORCE_COLOR: '0' },
     });
-    if (result.status !== 0) {
+    // A check that traps the timeout signal can still exit 0.
+    if (result.error || result.status !== 0) {
       const output = `${result.stdout ?? ''}${result.stderr ?? ''}`.trim().split('\n');
       const why = result.error ? `\n${result.error.message}` : '';
       return { ran, failure: `${name} failed (${command}):\n${output.slice(-40).join('\n').slice(-4000)}${why}` };

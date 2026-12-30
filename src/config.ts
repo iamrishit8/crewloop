@@ -18,6 +18,8 @@ export interface Commands {
   test: string;
   lint: string;
   typecheck: string;
+  /** Custom checks, which the gate runs after the three above. */
+  [name: string]: string;
 }
 
 export interface Config {
@@ -30,6 +32,8 @@ export interface Config {
   commands: Commands;
   models: Record<Role, ModelChoice>;
 }
+
+export const CHECK_NAME = /^[a-zA-Z][\w-]*$/;
 
 export const LIMITS = {
   workers: { min: 1, max: 5 },
@@ -113,6 +117,9 @@ export function validate(config: Config): void {
   }
   if (typeof config.scout !== 'boolean') fail('scout', 'true or false');
   for (const [name, command] of Object.entries(config.commands)) {
+    if (!CHECK_NAME.test(name)) {
+      fail(`commands.${name}`, 'renamed: check names start with a letter and use only letters, digits, _ and -');
+    }
     if (typeof command !== 'string' || /[\r\n]/.test(command)) {
       fail(`commands.${name}`, 'a single line of text');
     }

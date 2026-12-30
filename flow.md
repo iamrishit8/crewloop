@@ -50,6 +50,10 @@ flowchart TD
 
 The retry limit also applies to the Trivial tier.
 
+## The gate
+
+The gate runs type-check, lint and test, then every other non-empty command in the config, in config order. It stops at the first failure and names the check. All checks of one run share 540 seconds, so a slow gate reports a failure before the 10 minute tool timeout.
+
 ## The contract
 
 A short file written before any code. It contains the goal, testable acceptance criteria, file ownership for each worker, and the project rules that matter. Every agent works from it.

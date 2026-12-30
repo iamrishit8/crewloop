@@ -132,6 +132,31 @@ test('config sets one value and rejects bad ones without writing', () => {
   expect(files(root)).toEqual(before);
 });
 
+test('config adds, changes and removes custom checks, which other commands keep', () => {
+  const root = installed();
+  const commands = () => JSON.parse(read(root, '.crewloop/config.json')).commands;
+  const ok = (...args: string[]) => expect(run(root, ...args).status, args.join(' ')).toBe(0);
+
+  ok('config', 'commands.build', 'npm run build');
+  ok('config', 'commands.build', 'make');
+  ok('config', 'commands.e2e-ui', 'make e2e');
+  ok('config', 'workers', '2');
+  ok('update');
+  ok('init', '--yes');
+  expect(commands()).toMatchObject({ build: 'make', 'e2e-ui': 'make e2e' });
+
+  ok('config', 'commands.build', '');
+  ok('config', 'commands.test', '');
+  expect(commands()).not.toHaveProperty('build');
+  expect(commands().test).toBe('');
+
+  const before = files(root);
+  for (const key of ['commands.2e', 'commands.__proto__', 'commands.a b']) {
+    expect(run(root, 'config', key, 'x').status, key).toBe(1);
+  }
+  expect(files(root)).toEqual(before);
+});
+
 test('doctor reports faults, not edits, and writes nothing', () => {
   const root = installed();
   expect(run(root, 'doctor').stdout).toContain('No problems found');

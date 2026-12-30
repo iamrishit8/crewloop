@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
+import { runGate } from '../src/runtime/checks.js';
 import { project } from './helpers.js';
 
 const GOOD = 'export const value = 1;\n';
@@ -255,3 +256,43 @@ test('status reports the last run when none is open', () => {
   t.cli('cancel');
   expect(t.cli('status')).toMatch(new RegExp(`-next: cancelled, retries 0\n${none}`));
 });
+
+test('custom checks run after the built-in ones, in config order, and can fail the gate', () => {
+  const t = setup();
+  const path = join(t.root, '.crewloop/config.json');
+  const config = JSON.parse(readFileSync(path, 'utf8'));
+  // Written out of order: the built-in checks still run first.
+  const commands = { build: 'node check.cjs', off: '', e2e: 'node -e "process.exit(1)"', lint: 'node check.cjs', typecheck: 'node check.cjs', test: config.commands.test };
+  writeFileSync(path, JSON.stringify({ ...config, commands }));
+  t.cli('start', 'small', 'demo');
+  t.work('export const value = 2;\n');
+  expect(t.cli('gate')).toContain('e2e failed');
+  expect(t.state().passed.gate).toBeUndefined();
+
+  writeFileSync(path, JSON.stringify({ ...config, commands: { ...commands, e2e: 'node check.cjs' } }));
+  expect(t.cli('gate')).toContain('Gate passed: typecheck, lint, test, build, e2e.');
+});
+
+test('the checks of one gate run share a time budget', () => {
+  // Each would fit in the budget alone, but not both.
+  const slow = 'node -e "setTimeout(() => {}, 1500)"';
+  const { failure, ran } = runGate(project(), { test: slow, build: slow }, 2500);
+  expect(ran).toEqual(['test', 'build']);
+  expect(failure).toContain('build failed');
+});
+
+test('a check that outlives its budget fails even if it then exits 0', () => {
+  const root = project({ 'trap.cjs': "process.on('SIGTERM', () => process.exit(0));\nsetTimeout(() => {}, 3000);\n" });
+  const { failure } = runGate(root, { test: 'node trap.cjs' }, 1000);
+  expect(failure).toContain('ETIMEDOUT');
+});
+
+test('a check that ignores SIGTERM is still stopped at the budget, with or without a shell in between', () => {
+  const root = project({ 'stubborn.cjs': "process.on('SIGTERM', () => {});\nsetTimeout(() => {}, 6000);\n" });
+  // The second command keeps the shell alive as the parent of the script.
+  for (const command of ['node stubborn.cjs', 'node stubborn.cjs && node -v']) {
+    const started = Date.now();
+    expect(runGate(root, { test: command }, 1000).failure).toContain('ETIMEDOUT');
+    expect(Date.now() - started).toBeLessThan(4000);
+  }
+}, 20_000);

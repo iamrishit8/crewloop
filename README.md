@@ -36,7 +36,7 @@ Request → pick a tier → write acceptance criteria
 | Small | Contained bug fix | 1 worker, gate, tester |
 | Full | Feature or risky change | Workers, gate, tester, evaluator |
 
-The **gate** is your own type-check, lint and test commands, run by a script.
+The **gate** is your own commands, run by a script: type-check, lint and test, then any custom checks in the order they appear in `.crewloop/config.json`. Add one with `npx crewloop config commands.build "npm run build"`, and remove it with an empty value. All checks in one gate run share 9 minutes.
 
 ## What is enforced
 

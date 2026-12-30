@@ -1,6 +1,6 @@
 /** `crewloop config`: changes settings, then regenerates the installed files. */
 import * as p from '@clack/prompts';
-import { PROFILE_MODELS, validate, type Config } from './config.js';
+import { CHECK_NAME, PROFILE_MODELS, validate, type Config } from './config.js';
 import { planFor, savedConfig, write } from './update.js';
 import { ask, Cancelled, confirmWrite } from './wizard.js';
 
@@ -47,8 +47,12 @@ export function set(current: Config, key: string, value: string): Config {
     const profile = value as Config['profile'];
     if (profile !== config.profile) config.models = structuredClone(PROFILE_MODELS[profile]);
     config.profile = profile;
-  } else if (first === 'commands' && ['test', 'lint', 'typecheck'].includes(second ?? '') && third === undefined) {
-    config.commands[second as keyof Config['commands']] = value.trim();
+  } else if (first === 'commands' && CHECK_NAME.test(second ?? '') && third === undefined) {
+    const name = second!;
+    const command = value.trim();
+    // An empty built-in stays as '', or the detected command would come back.
+    if (command || ['test', 'lint', 'typecheck'].includes(name)) config.commands[name] = command;
+    else delete config.commands[name];
   } else if (
     first === 'models' &&
     Object.hasOwn(PROFILE_MODELS.balanced, second ?? '') &&
@@ -59,7 +63,7 @@ export function set(current: Config, key: string, value: string): Config {
   } else {
     throw new Error(
       `Unknown setting "${key}". Use workers, scout, profile, passScore, maxRetries, ` +
-        'commands.<test|lint|typecheck> or models.<role>.<model|effort>.',
+        'commands.<name> or models.<role>.<model|effort>.',
     );
   }
   return config;
