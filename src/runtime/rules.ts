@@ -63,8 +63,8 @@ const WEIGHTS = { criteria: 0.4, correctness: 0.25, quality: 0.2, security: 0.15
 export type Verdict =
   | { kind: 'invalid'; problem: string }
   | { kind: 'blocked' }
-  | { kind: 'pass'; score?: number; testsAdded?: boolean }
-  | { kind: 'fail'; failures: string[]; score?: number };
+  | { kind: 'pass'; score?: number; testsAdded?: boolean; notes?: string[] }
+  | { kind: 'fail'; failures: string[]; score?: number; notes?: string[] };
 
 export function judge(agent: string, report: string, settings: Settings): Verdict {
   if (agent === 'crewloop-worker') {
@@ -81,10 +81,14 @@ export function judge(agent: string, report: string, settings: Settings): Verdic
     if ((verdict !== 'pass' && verdict !== 'fail') || !Array.isArray(failures)) {
       return { kind: 'invalid', problem: 'it needs "verdict" and a "failures" list' };
     }
-    if (verdict === 'pass' && failures.length === 0) {
-      return { kind: 'pass', testsAdded: Array.isArray(added) && added.length > 0 };
+    // Anything not marked minor is serious, and only serious failures use a retry.
+    const minor = (failure: unknown) => (failure as { severity?: unknown } | null)?.severity === 'minor';
+    const serious = failures.filter((failure) => !minor(failure));
+    const notes = texts(failures.filter(minor));
+    if (serious.length === 0 && (verdict === 'pass' || notes.length)) {
+      return { kind: 'pass', testsAdded: Array.isArray(added) && added.length > 0, notes };
     }
-    return { kind: 'fail', failures: texts(failures.length ? failures : ['the tester reported a failure']) };
+    return { kind: 'fail', failures: texts(serious.length ? serious : ['the tester reported a failure']), notes };
   }
 
   const { unmet, critical, fixes } = data;
@@ -94,7 +98,9 @@ export function judge(agent: string, report: string, settings: Settings): Verdic
   }
   const total = Object.values(WEIGHTS).reduce((sum, weight, i) => sum + weight * (ratings[i] as number), 0);
   const score = Math.round(total * 10) / 10;
-  if (score >= settings.passScore && unmet.length === 0 && critical.length === 0) return { kind: 'pass', score };
+  if (score >= settings.passScore && unmet.length === 0 && critical.length === 0) {
+    return { kind: 'pass', score, notes: texts(Array.isArray(fixes) ? fixes : []) };
+  }
 
   const failures = [
     ...unmet.map((c) => `criterion ${String(c)} is not met`),
@@ -121,7 +127,12 @@ function json(report: string): Record<string, unknown> | undefined {
 
 function texts(items: unknown[]): string[] {
   return items.slice(0, 8).map((item) => {
-    const text = typeof item === 'string' ? item : Object.values(item ?? {}).filter(Boolean).join(' | ');
+    const text =
+      typeof item === 'string'
+        ? item
+        : Object.entries(item ?? {})
+            .flatMap(([key, value]) => (key !== 'severity' && value ? [value] : []))
+            .join(' | ');
     return text.slice(0, 300);
   });
 }

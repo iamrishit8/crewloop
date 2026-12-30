@@ -133,10 +133,11 @@ const tester = (choice: ModelChoice) =>
 Reply with only this JSON block:
 
 \`\`\`json
-{"verdict": "pass", "tests_added": [], "failures": [{"where": "file:line", "problem": "", "repro": ""}]}
+{"verdict": "pass", "tests_added": [], "failures": [{"where": "file:line", "problem": "", "repro": "", "severity": "serious|minor"}]}
 \`\`\`
 
-Use "fail" if failures is not empty. Otherwise use "pass" with an empty list.
+serious: breaks a criterion, wrong results, data loss, a crash or a security hole. minor: everything else; never leave a failing test for one.
+Use "fail" only if a failure is serious, otherwise "pass".
 `,
   });
 
@@ -225,7 +226,7 @@ To ask the user something, run \`pause\` first, then \`resume\`. If they say to 
 
 ## Report
 
-Tell the user the tier, what changed, check results, score and retries used.
+Tell the user the tier, what changed, check results, score, retries used and any minor issues \`finish\` lists.
 `;
 
 const CLAUDE_BLOCK = `<!-- crewloop:start -->

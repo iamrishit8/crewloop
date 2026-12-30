@@ -37,7 +37,11 @@ function start([tier, name = 'task']) {
         stop('Tier must be trivial, small or full.');
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'task';
     const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
-    const broken = runChecks(root, loadSettings(root).commands).failed.filter((f) => f.completed);
+    const { commands } = loadSettings(root);
+    const { passed, failed } = runChecks(root, commands);
+    const broken = failed.filter((f) => f.completed);
+    // Includes checks the time budget never reached, which `failed` doesn't list.
+    const unfinished = Object.keys(commands).filter((n) => commands[n] && !passed.includes(n) && !broken.some((f) => f.name === n));
     const run = {
         id: `${stamp}-${slug}`, tier: tier, status: 'active', session, created: Date.now(),
         base: startingPoint(root), baseline: broken.map((f) => f.name), retries: 0, passed: {}, failures: [], awaitingFix: false, stalls: 0, rejected: {},
@@ -54,6 +58,8 @@ function start([tier, name = 'task']) {
         writeFileSync(join(runDir(root, run.id), 'baseline.log'), `${broken.map((f) => f.report).join('\n\n')}\n`);
         console.log(`Already failing before this run: ${run.baseline?.join(', ')}. Output: ${folder(run.id)}/baseline.log`);
     }
+    if (unfinished.length)
+        console.log(`Could not finish: ${unfinished.join(', ')}. The gate will fail unless they can run to the end.`);
     if (tier === 'trivial')
         console.log('Make the change, then run: node .crewloop/runtime/cli.js finish');
     else
@@ -87,8 +93,8 @@ function gate(run) {
             console.log(excused.length ? 'Gate passed, though no check did.' : 'No check commands configured; gate passed.');
         fresh.passed.gate = after;
         fresh.awaitingFix = false;
-        const note = fresh.baseline?.length
-            ? `Still failing since before this run: ${fresh.baseline.join(', ')}. The gate cannot catch new breakage in them, so compare with ${folder(fresh.id)}/baseline.log.`
+        const note = excused.length
+            ? `Still failing since before this run: ${excused.join(', ')}. The gate cannot catch new breakage in them, so compare with ${folder(fresh.id)}/baseline.log.`
             : undefined;
         writeDiff(root, join(runDir(root, fresh.id), 'changes.diff'), fresh.base, note);
     });
@@ -110,6 +116,9 @@ function finish() {
     run = update(run, (fresh) => void (fresh.status = 'done'));
     const score = run.score === undefined ? '' : `, score ${run.score}`;
     console.log(`Run complete: ${run.tier} tier, ${run.retries} retries${score}.`);
+    const notes = [...(run.notes?.test ?? []), ...(run.notes?.evaluate ?? [])];
+    if (notes.length)
+        console.log(`Minor issues not fixed:\n${notes.map((n) => `- ${n}`).join('\n')}`);
     remember(run);
 }
 /** Saves what the fixes taught, now that they have passed. */

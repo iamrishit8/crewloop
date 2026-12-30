@@ -4,15 +4,15 @@
     ".crewloop/.gitignore": "ecf461125b406644e892c39db617e6fc3dd4f4109bc635bbb665f1010d1f47ae",
     ".crewloop/runtime/package.json": "5a065fe7d8eab2a582f428e11c2ea63aaf70607a54f69cfd5c711b5c53d91b32",
     ".crewloop/runtime/state.js": "68f0dffaf103417225ec0e22c30b2005d84861e27e3075ca07c28ba2732a0cdb",
-    ".crewloop/runtime/rules.js": "6158114eec636ee75a870e5019b8333e5baf9ea81aa23aef858912bbf70dabe1",
+    ".crewloop/runtime/rules.js": "f6500452a6d7b832ada2f1a4dd90e9aef23fad92104ee8e6e9533bedd4fbfb24",
     ".crewloop/runtime/checks.js": "8fc74cd8a32f83f049fbf205d040e3347f458da3a2b0d39c412f4b32a717452a",
     ".crewloop/runtime/memory.js": "f7c4877f9e2ee5211b0c86211e7a47dadb66562227f9cbb1b818723bb072c5ac",
-    ".crewloop/runtime/cli.js": "53260c904da955c3e3f16312f10f586f8c6c8b8f7e7c04eca373005e28e1968a",
-    ".crewloop/runtime/hook.js": "cbb9dd211263b763157487ccdd0afb8498f80d8d85e8762c64259115143cd6d5",
+    ".crewloop/runtime/cli.js": "92e84ed8bfef746d528162da489532d1f0458236ce00adbc9cb744f0d901a028",
+    ".crewloop/runtime/hook.js": "b512524abe9c688dfc070c43851198d5225aae4b70df1f4bfa15e9c33ddb049d",
     ".claude/agents/crewloop-worker.md": "447bd6af948cdd63851aa55d7f92bd45fb143dfbc75b268ed9af9d1a4d0c0407",
-    ".claude/agents/crewloop-tester.md": "fbd9468dd6c8cfaa8b680057997f111356708cd493f7c3993b00235cc5a566fa",
+    ".claude/agents/crewloop-tester.md": "91fae7ff95942ee50715dcbc6f7feb08834c0c2567c8da57016de94d04079715",
     ".claude/agents/crewloop-evaluator.md": "410f11479642bee80c606361dfd958b8fcec2d4467e9025d1d6ce6a4cb120af1",
-    ".claude/skills/crewloop/SKILL.md": "e98f04353a73fd7b37c41474c3d1bd3e5010ac10f5ba872b26aea750b0fe8e4e",
+    ".claude/skills/crewloop/SKILL.md": "c00f290144d22dde8ab585c2ab1f12bb48e0ec1d144c0b976a943f88b8d7df31",
     "CLAUDE.md": "5cca6ed195dedfbdf1dfa5592a464dabc3ee90452c36ad5c7273e00232758215"
   }
 }

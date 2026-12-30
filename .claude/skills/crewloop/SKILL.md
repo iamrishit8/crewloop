@@ -47,4 +47,4 @@ To ask the user something, run `pause` first, then `resume`. If they say to stop
 
 ## Report
 
-Tell the user the tier, what changed, check results, score and retries used.
+Tell the user the tier, what changed, check results, score, retries used and any minor issues `finish` lists.

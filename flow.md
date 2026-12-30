@@ -86,6 +86,10 @@ A short file written before any code. It contains the goal, testable acceptance 
 
 `pause` and `cancel` always work. Enforcement guards against skipped steps, not against a model that deliberately cancels a run or edits its state.
 
+## Severity
+
+The tester marks each failure `serious` (breaks a criterion, wrong results, data loss, a crash or a security hole) or `minor` (everything else). Only serious ones fail the stage and go back to the worker; a failure with no severity counts as serious. A passing evaluator's `fixes` count as minor. `finish` lists the minor issues from each reviewer's last report as not fixed. Severity is the reviewer's judgement: no script checks it. Gate failures are always serious.
+
 ## Retrying
 
 1. Only failed items go back to the worker.

@@ -47,6 +47,7 @@ Hooks and scripts, not just prompts:
 - Changing code after a stage passed makes that stage run again (Git projects).
 - A run isn't complete until every stage for its tier has passed.
 - After the retry limit, you take over.
+- Only serious failures use a retry. Minor ones, as judged by the tester, are listed at the end as not fixed.
 
 It guards against skipped steps, not against a model that deliberately cancels a run. After three blocked stops with no progress, the run pauses so you are never stuck.
 

@@ -35,6 +35,8 @@ export interface Run {
   rejected: Record<string, number>;
   /** Lessons from fixes, saved to learning.md only if the run finishes. */
   lessons?: string[];
+  /** Minor issues from the last report of each reviewer, left unfixed. */
+  notes?: Partial<Record<'test' | 'evaluate', string[]>>;
 }
 
 export interface Settings {

@@ -483,3 +483,60 @@ test('a check that times out or cannot start is not excused', () => {
     expect(runGate(root, { test: command }, budget, ['test']).failure).toContain('test failed');
   }
 });
+
+test('a minor-only tester report passes, uses no retry and is listed at the end', () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  t.work('export const value = 2;\n');
+  t.cli('gate');
+  t.agent('tester', { verdict: 'fail', failures: [{ where: 'code.js:1', problem: 'vague name', severity: 'minor' }] });
+  expect(t.state()).toMatchObject({ retries: 0, awaitingFix: false });
+  expect(t.cli('finish')).toContain('Minor issues not fixed:\n- code.js:1 | vague name\n');
+});
+
+test('only the serious failures of a mixed report go back, for one retry', () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  t.work();
+  t.cli('gate');
+  const failures = [
+    { problem: 'wrong value', severity: 'serious' },
+    { problem: 'vague name', severity: 'minor' },
+    { problem: 'unmarked' },
+  ];
+  t.agent('tester', { verdict: 'fail', failures });
+  expect(t.state()).toMatchObject({ retries: 1, failures: ['wrong value', 'unmarked'], notes: { test: ['vague name'] } });
+
+  // The next report replaces the notes.
+  t.work('export const value = 2;\n');
+  t.cli('gate');
+  t.agent('tester', passing);
+  const done = t.cli('finish');
+  expect(done).toContain('Run complete');
+  expect(done).not.toContain('Minor issues');
+});
+
+test("a passing evaluator's fixes are listed at the end", () => {
+  const t = setup();
+  t.cli('start', 'full', 'demo');
+  t.work('export const value = 2;\n');
+  t.cli('gate');
+  t.agent('tester', passing);
+  t.agent('evaluator', { ...ratings(90), fixes: ['name it better'] });
+  expect(t.cli('finish')).toContain('Minor issues not fixed:\n- name it better');
+});
+
+test('start names checks it could not finish, and a removed check is not called still failing', () => {
+  const t = setup();
+  twoChecks(t.root);
+  writeFileSync(join(t.root, 'build.txt'), 'BUG\n');
+  const path = join(t.root, '.crewloop/config.json');
+  const config = JSON.parse(readFileSync(path, 'utf8'));
+  writeFileSync(path, JSON.stringify({ ...config, commands: { ...config.commands, e2e: 'no-such-command-here' } }));
+  expect(t.cli('start', 'small', 'demo')).toContain('Could not finish: e2e.');
+
+  writeFileSync(path, JSON.stringify({ ...config, commands: { test: config.commands.test } }));
+  t.work('export const value = 2;\n');
+  expect(t.cli('gate')).toContain('Gate passed: test.');
+  expect(t.diff()).not.toContain('Still failing');
+});

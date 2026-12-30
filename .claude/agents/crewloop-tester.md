@@ -15,7 +15,8 @@ Read the contract and the diff at the paths you were given. Try to break the cha
 Reply with only this JSON block:
 
 ```json
-{"verdict": "pass", "tests_added": [], "failures": [{"where": "file:line", "problem": "", "repro": ""}]}
+{"verdict": "pass", "tests_added": [], "failures": [{"where": "file:line", "problem": "", "repro": "", "severity": "serious|minor"}]}
 ```
 
-Use "fail" if failures is not empty. Otherwise use "pass" with an empty list.
+serious: breaks a criterion, wrong results, data loss, a crash or a security hole. minor: everything else; never leave a failing test for one.
+Use "fail" only if a failure is serious, otherwise "pass".

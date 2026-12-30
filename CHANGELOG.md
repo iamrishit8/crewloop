@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Failure severity: only serious failures use a retry. Minor ones, and a passing evaluator's suggested fixes, are listed by `finish`.
+- `start` names checks that could not run to completion.
 - Baseline check: checks run when a run starts, and those already failing don't fail the gate until they have passed once. New breakage inside them isn't caught.
 - Custom checks: the gate runs any named command in the config, such as `build` or end-to-end tests. Set one with `config commands.<name> "<cmd>"`.
 - Runs compare against the commit they started from, so work committed during a run stays in the reviewed diff.

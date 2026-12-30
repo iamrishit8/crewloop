@@ -69,10 +69,14 @@ export function judge(agent, report, settings) {
         if ((verdict !== 'pass' && verdict !== 'fail') || !Array.isArray(failures)) {
             return { kind: 'invalid', problem: 'it needs "verdict" and a "failures" list' };
         }
-        if (verdict === 'pass' && failures.length === 0) {
-            return { kind: 'pass', testsAdded: Array.isArray(added) && added.length > 0 };
+        // Anything not marked minor is serious, and only serious failures use a retry.
+        const minor = (failure) => failure?.severity === 'minor';
+        const serious = failures.filter((failure) => !minor(failure));
+        const notes = texts(failures.filter(minor));
+        if (serious.length === 0 && (verdict === 'pass' || notes.length)) {
+            return { kind: 'pass', testsAdded: Array.isArray(added) && added.length > 0, notes };
         }
-        return { kind: 'fail', failures: texts(failures.length ? failures : ['the tester reported a failure']) };
+        return { kind: 'fail', failures: texts(serious.length ? serious : ['the tester reported a failure']), notes };
     }
     const { unmet, critical, fixes } = data;
     const ratings = Object.keys(WEIGHTS).map((key) => data[key]);
@@ -81,8 +85,9 @@ export function judge(agent, report, settings) {
     }
     const total = Object.values(WEIGHTS).reduce((sum, weight, i) => sum + weight * ratings[i], 0);
     const score = Math.round(total * 10) / 10;
-    if (score >= settings.passScore && unmet.length === 0 && critical.length === 0)
-        return { kind: 'pass', score };
+    if (score >= settings.passScore && unmet.length === 0 && critical.length === 0) {
+        return { kind: 'pass', score, notes: texts(Array.isArray(fixes) ? fixes : []) };
+    }
     const failures = [
         ...unmet.map((c) => `criterion ${String(c)} is not met`),
         ...texts(critical),
@@ -108,7 +113,11 @@ function json(report) {
 }
 function texts(items) {
     return items.slice(0, 8).map((item) => {
-        const text = typeof item === 'string' ? item : Object.values(item ?? {}).filter(Boolean).join(' | ');
+        const text = typeof item === 'string'
+            ? item
+            : Object.entries(item ?? {})
+                .flatMap(([key, value]) => (key !== 'severity' && value ? [value] : []))
+                .join(' | ');
         return text.slice(0, 300);
     });
 }

@@ -121,6 +121,7 @@ function agentStopped(root: string, event: Event, run: Run): void {
       fresh.passed = { build: tree };
       return;
     }
+    (fresh.notes ??= {})[agent === 'crewloop-tester' ? 'test' : 'evaluate'] = verdict.notes ?? [];
     if (verdict.kind === 'fail') {
       fresh.score = verdict.score ?? fresh.score;
       fail(fresh, settings, verdict.failures);
