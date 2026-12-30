@@ -4,7 +4,7 @@
 
 - Token budget per run: set `config tokenBudget <tokens>` and a run that uses more pauses and asks you. Off by default. It is checked between steps, so one agent can overshoot, and it relies on Claude Code's internal transcript format. Run `update` to get it.
 - Fixed: `status` and the Stop hook now warn of a blocked worker, another agent starting no longer drops that warning, hand-overs already stated aren't repeated, and a finally rejected report now hands over the next step.
-- Fewer orchestration turns: hooks hand the session the next step when its agents report, so `status` is only a fallback. Tested with simulated hook events, not yet verified in a real Claude Code session. Run `update` to get the new hooks.
+- Fewer orchestration turns: hooks hand the session the next step when its agents report, so `status` is only a fallback. Seen working in real sessions with background agents; the foreground path is only tested with simulated events. Run `update` to get the new hooks.
 - A tester that changes source files now keeps its own serious failures too, and the file list names at most 10.
 - File ownership now checks what changed, so shell edits are caught: a gate fails on files outside every part, and a tester that changes source is sent back (Git projects). It cannot catch a worker editing another worker's part, a change reverted before the check, or git-ignored files. Run `update` to get it.
 - Fixed: a solo run could repeat a failing proof without ever escalating, an ignored second review overwrote the notes, a checkbox `Part` line was skipped, and an over-long path in a `Part` line crashed.

@@ -53,7 +53,7 @@ Hooks and scripts, not just prompts:
 - A worker can't use the edit tools outside its part of the contract, the tester can edit only test files, and neither can edit `.crewloop/`.
 - A file changed outside every part fails the gate, and a tester that changes anything but tests is sent back, however the edit was made (Git projects).
 
-When agents report, hooks also hand your session the next step, so it doesn't have to ask. This relies on Claude Code's documented `UserPromptSubmit` and `PostToolUse` behaviour and is not yet verified in a real session; `status` remains the fallback.
+When agents report, hooks also hand your session the next step, so it doesn't have to ask. This has worked in real sessions when agents run in the background; the path for foreground agents is not yet verified. `status` remains the fallback.
 
 It guards against skipped steps, not against a model that deliberately cancels a run. After three blocked stops with no progress, the run pauses so you are never stuck.
 

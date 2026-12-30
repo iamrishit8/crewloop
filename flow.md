@@ -103,7 +103,7 @@ An accepted report from a worker, tester or evaluator (pass, fail or blocked) ma
 
 Starting an agent, or running a command that prints the next step, also clears the mark. A gate forgets running agents, so an interrupted worker holds back the step only until then.
 
-This relies on the Claude Code docs: `UserPromptSubmit` also fires when a background agent reports back, and a background launch still triggers `PostToolUse`. It is not verified in a real session, so the skill runs `status` when no step arrives.
+This relies on the Claude Code docs: `UserPromptSubmit` also fires when a background agent reports back, and a background launch still triggers `PostToolUse`. The `UserPromptSubmit` path has worked in real sessions; the `PostToolUse` path is not yet verified, so the skill runs `status` when no step arrives.
 
 A finally rejected report hands over the next step too, saying the report couldn't be read. `status` and the Stop hook give the same warnings as the hand-over, and what they or a denial state isn't repeated. An agent starting keeps an unsaid blocked warning until the next report. `status` after an escalation says it once.
 
