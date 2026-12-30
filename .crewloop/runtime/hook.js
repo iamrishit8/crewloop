@@ -39,7 +39,7 @@ function beforeTool(root, event, run) {
         return deny('No Crewloop run is open. Start one first: node .crewloop/runtime/cli.js start <small|full> <name>');
     }
     const settings = loadSettings(root);
-    const tree = fingerprint(root);
+    const tree = fingerprint(root, run.base);
     const step = () => nextStep(run, settings, tree);
     if (run.status !== 'active')
         return deny(step());
@@ -79,7 +79,7 @@ function agentStopped(root, event, run) {
     rmSync(file, { force: true });
     const settings = loadSettings(root);
     const verdict = judge(agent, report, settings);
-    const tree = fingerprint(root);
+    const tree = fingerprint(root, run.base);
     change(root, run.id, (fresh) => {
         if (verdict.kind === 'invalid') {
             const times = (fresh.rejected[id] ?? 0) + 1;
@@ -129,7 +129,7 @@ function sessionStopping(root, event, run) {
     if (event.background_tasks?.some((t) => t.status === 'running' && t.agent_type?.startsWith('crewloop-')))
         return;
     const settings = loadSettings(root);
-    const tree = fingerprint(root);
+    const tree = fingerprint(root, run.base);
     const updated = change(root, run.id, (fresh) => {
         fresh.stalls++;
         if (fresh.stalls > MAX_STALLS)

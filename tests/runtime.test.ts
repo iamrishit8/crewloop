@@ -1,9 +1,9 @@
 // Drives the installed scripts the way Claude Code would, without any model.
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
-import { runGate } from '../src/runtime/checks.js';
+import { fingerprint, runGate, startingPoint, writeDiff } from '../src/runtime/checks.js';
 import { project } from './helpers.js';
 
 const GOOD = 'export const value = 1;\n';
@@ -23,9 +23,8 @@ function setup() {
       env: { ...process.env, CLAUDE_PROJECT_DIR: root, CLAUDE_CODE_SESSION_ID: SESSION },
     });
   run([resolve('dist/bin.js'), 'init', '--yes']);
-  for (const args of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x']]) {
-    spawnSync('git', args, { cwd: root });
-  }
+  git(root, 'init', '-q');
+  commit(root);
 
   const cli = (...args: string[]) => run(['.crewloop/runtime/cli.js', ...args]).stdout;
   const hook = (event: object) => {
@@ -51,7 +50,17 @@ function setup() {
     writeFileSync(join(root, 'code.js'), code);
     agent('worker', 'STATUS: done');
   };
-  return { root, cli, hook, agent, launch, stop, state, work };
+  const diff = () => readFileSync(join(root, '.crewloop/runs', state().id, 'changes.diff'), 'utf8');
+  return { root, cli, hook, agent, launch, stop, state, work, diff };
+}
+
+function git(cwd: string, ...args: string[]) {
+  return spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).stdout;
+}
+
+function commit(root: string) {
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'x');
 }
 
 test('a clean run passes every stage and is scored by code', () => {
@@ -86,6 +95,112 @@ test('a code change after a stage passed makes it run again', () => {
   writeFileSync(join(t.root, 'code.js'), 'export const value = 3;\n');
   expect(t.cli('finish')).toContain('Run:');
   expect(t.state().status).toBe('active');
+});
+
+test('work committed during a run stays in the diff', () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  writeFileSync(join(t.root, 'added.js'), 'export const added = 1;\n');
+  t.work('export const value = 2;\n');
+  commit(t.root);
+  t.cli('gate');
+  expect(t.diff()).toContain('+export const value = 2;');
+  expect(t.diff()).toContain('+export const added = 1;');
+});
+
+test('committing checked work keeps its stages passed, editing it does not', () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  writeFileSync(join(t.root, 'added.js'), 'new\n');
+  rmSync(join(t.root, 'check.cjs'));
+  writeFileSync(join(t.root, 'package.json'), '{"scripts":{"test":"node -v"}}');
+  t.work('export const value = 2;\n');
+  t.cli('gate');
+  t.agent('tester', passing);
+  commit(t.root);
+  expect(t.cli('status')).not.toContain('Run:');
+  expect(t.stop().reason).not.toContain('missing');
+
+  writeFileSync(join(t.root, 'added.js'), 'edited\n');
+  expect(t.stop().reason).toContain('missing: gate, test');
+});
+
+test('committing a file replaced by a directory does not change the fingerprint', () => {
+  const root = project({ a: 'file\n' });
+  git(root, 'init', '-q');
+  commit(root);
+  const base = startingPoint(root);
+  const before = fingerprint(root, base);
+  rmSync(join(root, 'a'));
+  mkdirSync(join(root, 'a'));
+  writeFileSync(join(root, 'a/n'), 'inside\n');
+  const replaced = fingerprint(root, base);
+  expect(replaced).not.toBe(before);
+  commit(root);
+  expect(fingerprint(root, base)).toBe(replaced);
+});
+
+test('committing a nested repository does not change the fingerprint', () => {
+  const root = project({ 'code.js': GOOD });
+  git(root, 'init', '-q');
+  commit(root);
+  const base = startingPoint(root);
+  const nested = join(root, 'm');
+  mkdirSync(nested);
+  writeFileSync(join(nested, 'n'), 'inside\n');
+  git(nested, 'init', '-q');
+  commit(nested);
+  const added = fingerprint(root, base);
+  commit(root);
+  expect(fingerprint(root, base)).toBe(added);
+  writeFileSync(join(nested, 'n'), 'edited\n');
+  expect(fingerprint(root, base)).not.toBe(added);
+});
+
+test('a nested repository counts even when Git is set to ignore submodules', () => {
+  const root = project({ 'code.js': GOOD });
+  git(root, 'init', '-q');
+  git(root, 'config', 'diff.ignoreSubmodules', 'all');
+  commit(root);
+  const base = startingPoint(root);
+  const nested = join(root, 'm');
+  mkdirSync(nested);
+  writeFileSync(join(nested, 'n'), 'inside\n');
+  git(nested, 'init', '-q');
+  commit(nested);
+  const added = fingerprint(root, base);
+  commit(root);
+  expect(fingerprint(root, base)).toBe(added);
+  const target = join(project({}), 'changes.diff');
+  writeDiff(root, target, base);
+  expect(readFileSync(target, 'utf8')).toContain('+Subproject commit');
+});
+
+test('compares a subfolder project in a repository that had no commits', () => {
+  const repo = project({ 'app/code.js': GOOD });
+  const root = join(repo, 'app');
+  git(repo, 'init', '-q');
+  const empty = fingerprint(root);
+  const base = startingPoint(root);
+  const before = fingerprint(root, base);
+  expect(before).toBe(empty);
+
+  commit(repo);
+  expect(fingerprint(root, base)).toBe(before);
+  const target = join(repo, 'changes.diff');
+  writeDiff(root, target, base);
+  expect(readFileSync(target, 'utf8')).toContain('+export const value = 1;');
+
+  writeFileSync(join(root, 'code.js'), 'export const value = 2;\n');
+  expect(fingerprint(root, base)).not.toBe(before);
+  // A starting commit that is gone falls back to HEAD.
+  expect(fingerprint(root, '0'.repeat(40))).toBe(fingerprint(root));
+});
+
+test('has no starting point or fingerprint outside Git', () => {
+  const root = project({ 'code.js': GOOD });
+  expect(startingPoint(root)).toBeUndefined();
+  expect(fingerprint(root)).toBe('');
 });
 
 test('a gate failure goes back with its output, counted once', () => {

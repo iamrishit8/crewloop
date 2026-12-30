@@ -54,6 +54,10 @@ The retry limit also applies to the Trivial tier.
 
 The gate runs type-check, lint and test, then every other non-empty command in the config, in config order. It stops at the first failure and names the check. All checks of one run share 540 seconds, so a slow gate reports a failure before the 10 minute tool timeout.
 
+## What counts as changed
+
+`start` records the current commit, or the empty tree before the first one. `changes.diff` and the change check compare the working tree with it, so work committed during a run is still reviewed, and committing alone doesn't send a stage back. Anything else that moves HEAD during a run, such as a pull or a branch switch, lands in the diff too. Runs saved by 0.2.0 have no starting commit and compare with HEAD.
+
 ## The contract
 
 A short file written before any code. It contains the goal, testable acceptance criteria, file ownership for each worker, and the project rules that matter. Every agent works from it.

@@ -59,7 +59,7 @@ The runtime is written in `src/runtime/`, compiled, and copied into `.crewloop/r
 - Only the runtime changes run state, in `.crewloop/runs/<id>/state.json`. Agents report results; they don't declare a run passed.
 - Agents exchange file paths and short reports, not full transcripts.
 - The hook reads a report from the handback call when present, and from the final message otherwise.
-- A passed stage stores a fingerprint of the working tree, so later code changes invalidate it.
+- A passed stage stores a fingerprint of the content changed since the run's starting commit, so later edits invalidate it and committing alone does not.
 - A hook error lets Claude continue. Failing open is preferred to trapping the user.
 - `.crewloop/manifest.json` records a hash of what the writer wrote. A file that no longer matches was edited by the user and is left alone.
 - The writer refuses paths that resolve outside the project.

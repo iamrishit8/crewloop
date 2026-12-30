@@ -2,7 +2,7 @@
 /** Commands the orchestrator runs: node .crewloop/runtime/cli.js <command> */
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fingerprint, runGate, writeDiff } from './checks.js';
+import { fingerprint, runGate, startingPoint, writeDiff } from './checks.js';
 import { addDecision, addLesson } from './memory.js';
 import { fail, missing, nextStep } from './rules.js';
 import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, save } from './state.js';
@@ -29,7 +29,7 @@ function update(run, change) {
     });
 }
 const summary = (run) => `${run.id}: ${run.status}, retries ${run.retries}${run.score === undefined ? '' : `, score ${run.score}`}`;
-const next = (run) => console.log(nextStep(run, loadSettings(root), fingerprint(root)));
+const next = (run) => console.log(nextStep(run, loadSettings(root), fingerprint(root, run.base)));
 function start([tier, name = 'task']) {
     if (tier !== 'trivial' && tier !== 'small' && tier !== 'full')
         stop('Tier must be trivial, small or full.');
@@ -37,7 +37,7 @@ function start([tier, name = 'task']) {
     const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
     const run = {
         id: `${stamp}-${slug}`, tier: tier, status: 'active', session, created: Date.now(),
-        retries: 0, passed: {}, failures: [], awaitingFix: false, stalls: 0, rejected: {},
+        base: startingPoint(root), retries: 0, passed: {}, failures: [], awaitingFix: false, stalls: 0, rejected: {},
     };
     locked(root, () => {
         for (const old of allRuns(root)) {
@@ -55,9 +55,9 @@ function start([tier, name = 'task']) {
 /** Runs the project's checks and records the result. */
 function gate(run) {
     const settings = loadSettings(root);
-    const before = fingerprint(root);
+    const before = fingerprint(root, run.base);
     const { failure, ran } = runGate(root, settings.commands);
-    const after = fingerprint(root);
+    const after = fingerprint(root, run.base);
     return update(run, (fresh) => {
         // Checks may write files of their own; that doesn't undo stages that already passed.
         for (const stage of ['test', 'evaluate']) {
@@ -72,20 +72,20 @@ function gate(run) {
         console.log(ran.length ? `Gate passed: ${ran.join(', ')}.` : 'No check commands configured; gate passed.');
         fresh.passed.gate = after;
         fresh.awaitingFix = false;
-        writeDiff(root, join(runDir(root, fresh.id), 'changes.diff'));
+        writeDiff(root, join(runDir(root, fresh.id), 'changes.diff'), fresh.base);
     });
 }
 function finish() {
     let run = open();
     if (run.status === 'paused')
         stop('The run is paused. Resume it first.');
-    const before = missing(run, fingerprint(root)).filter((stage) => stage !== 'gate');
+    const before = missing(run, fingerprint(root, run.base)).filter((stage) => stage !== 'gate');
     if (before.length || run.awaitingFix) {
         next(run);
         process.exit(1);
     }
     run = gate(run);
-    if (missing(run, fingerprint(root)).length) {
+    if (missing(run, fingerprint(root, run.base)).length) {
         next(run);
         process.exit(1);
     }
