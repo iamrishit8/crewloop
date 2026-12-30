@@ -1,20 +1,23 @@
 // Drives `crewloop auto` with a stand-in for claude, so no model is ever called.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { expect, test } from 'vitest';
-import { judgeUsage } from '../src/auto/runner.js';
+import { expect, test, vi } from 'vitest';
+import { judgeUsage, run } from '../src/auto/runner.js';
 import { reader, type Seen } from '../src/auto/session.js';
 import { AUTO_DEFAULTS, defaultConfig, parseConfig } from '../src/config.js';
+import { confirmWrite } from '../src/wizard.js';
 import { project } from './helpers.js';
+
+vi.mock('../src/wizard.js', () => ({ confirmWrite: vi.fn() }));
 
 /**
  * One behaviour per session, from plan.json; the last repeats. It works through the installed
  * scripts, as a real session would, and records its arguments in log.jsonl.
  */
 const STAND_IN = `
-import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 const here = import.meta.dirname;
 const args = process.argv.slice(2);
@@ -55,6 +58,17 @@ if (does.again) await sleep(1100);
 // Told of an unfinished run, it continues that instead of starting one, unless asked to misbehave.
 if (does.start && (does.again || !prompt.includes('cli.js status'))) cli('start', does.start, 'task');
 if (does.change !== false) writeFileSync('change-' + count + '.txt', 'x');
+if (does.switch) spawnSync('git', ['checkout', '-q', '-b', 'other']);
+if (does.leave) {
+  const late = "setTimeout(() => require('fs').writeFileSync('late.txt', 'x'), 500)";
+  spawn(process.execPath, ['-e', late], { stdio: 'ignore' }).unref();
+}
+if (does.spend) {
+  const folder = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'p');
+  mkdirSync(folder, { recursive: true });
+  appendFileSync(join(folder, session + '.jsonl'), JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(),
+    message: { id: 'spent', model: 'm', usage: { output_tokens: does.spend } } }) + '\\n');
+}
 if (does.worker) hook({ hook_event_name: 'SubagentStart' });
 if (does.context) emit({ type: 'assistant', parent_tool_use_id: null, message: {
   model: 'm', usage: { input_tokens: 1, cache_read_input_tokens: does.context, cache_creation_input_tokens: 1 },
@@ -72,6 +86,7 @@ if (does.worker) {
 }
 if (does.hang) await sleep(20000);
 if (does.finish) cli('finish');
+if (does.cancel) writeFileSync('.crewloop/auto/control', 'cancel');
 if (!does.early) usage();
 emit({ type: 'result', result: 'Worked.\\nHANDOFF: note ' + count + (prompt.includes('cli.js status') ? ' continued' : ''),
   modelUsage: { m: { contextWindow: does.window ?? 200000 } } });
@@ -86,7 +101,7 @@ function git(cwd: string, ...args: string[]) {
 function setup(plan: object[], tasks = ['one', 'two', 'three'], auto: object = {}) {
   const root = project({ 'check.cjs': '', 'package.json': '{"scripts":{"test":"node check.cjs"}}' });
   const stub = project({ 'claude.mjs': STAND_IN, 'plan.json': JSON.stringify(plan) });
-  const env = { ...process.env, CLAUDE_BIN: join(stub, 'claude.mjs'), CLAUDE_PROJECT_DIR: root };
+  const env = { ...process.env, CLAUDE_BIN: join(stub, 'claude.mjs'), CLAUDE_PROJECT_DIR: root, CLAUDE_CONFIG_DIR: join(stub, 'claude') };
   const bin = resolve('dist/bin.js');
   const cli = (...args: string[]) => {
     const done = spawnSync(process.execPath, [bin, ...args], { cwd: root, encoding: 'utf8', env });
@@ -431,4 +446,107 @@ test('a control file that cannot be read lifts no limit and leaves no lock', () 
   writeFileSync(join(t.stub, 'claude.mjs'), source.replace('if (does.hang)', `${block}if (does.hang)`));
   expect(auto(t, 'run', '--yes').out).toContain('passed 0.02 minutes');
   expect(existsSync(join(t.root, '.crewloop/auto/runner.json'))).toBe(false);
+});
+
+test('an approved resume allows a run over its token budget one more', () => {
+  const t = setup([{ start: 'trivial', spend: 5000, worker: true }, { finish: true }], ['one']);
+  const path = join(t.root, '.crewloop/config.json');
+  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), tokenBudget: 1000 }));
+  git(t.root, 'commit', '-qam', 'budget');
+  expect(auto(t, 'run', '--yes').out).toContain('over its token budget');
+  expect(t.sessions()).toHaveLength(1);
+
+  const resumed = auto(t, 'resume', '--yes');
+  expect(resumed.code, resumed.out).toBe(0);
+  expect(t.runs()[0]).toMatchObject({ status: 'done', allowance: 6000 });
+  expect(t.runs()[0].overBudget).toBeUndefined();
+});
+
+test('cancel as a task finishes leaves its run done', () => {
+  const t = setup([{ ...DONE, cancel: true }], ['one']);
+  auto(t, 'run', '--yes');
+  expect(t.state().status).toBe('cancelled');
+  expect(t.runs()[0].status).toBe('done');
+});
+
+test.each(['done', 'escalated'])('cancelling a stopped list leaves a %s run as it is', (status) => {
+  const t = setup([{ start: 'trivial' }], ['one']);
+  auto(t, 'run', '--yes');
+  const file = join(t.root, '.crewloop/runs', t.runs()[0].id, 'state.json');
+  writeFileSync(file, JSON.stringify({ ...t.runs()[0], status }));
+  expect(auto(t, 'cancel').out).toContain('Cancelled');
+  expect(t.runs()[0].status).toBe(status);
+});
+
+// Windows has no process group to end once the session has exited.
+test.skipIf(process.platform === 'win32')('what a session leaves running is ended when it exits', async () => {
+  const t = setup([{ ...DONE, leave: true }], ['one']);
+  const { out, code } = auto(t, 'run', '--yes');
+  expect(code, out).toBe(0);
+  await new Promise((done) => setTimeout(done, 1500));
+  expect(existsSync(join(t.root, 'late.txt'))).toBe(false);
+});
+
+test.skipIf(process.platform === 'win32')('a group whose leader is gone is reported, not killed', async () => {
+  const t = setup([DONE], ['one']);
+  const member = "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: 'ignore' }); console.log(c.pid); c.unref();";
+  const leader = spawn(process.execPath, ['-e', member], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  let printed = '';
+  leader.stdout.on('data', (chunk) => (printed += chunk));
+  await new Promise((done) => leader.on('close', done));
+  const pid = Number(printed);
+  try {
+    const runner = spawnSync(process.execPath, ['-e', '']).pid;
+    const lock = { pid: runner, child: { pid: leader.pid, started: 'then' } };
+    writeFileSync(join(t.root, '.crewloop/auto/runner.json'), JSON.stringify(lock));
+    expect(auto(t, 'status').out).toContain("can't be confirmed");
+    expect(auto(t, 'run', '--yes').out).toContain("can't be confirmed");
+    expect(t.sessions()).toHaveLength(0);
+    expect(() => process.kill(pid, 0)).not.toThrow();
+  } finally {
+    process.kill(pid, 'SIGKILL');
+  }
+});
+
+test('a list cancelled during the approval prompt stays cancelled', async () => {
+  const t = setup([{ start: 'trivial' }], ['one']);
+  auto(t, 'run', '--yes');
+  const tty = [process.stdin.isTTY, process.stdout.isTTY] as const;
+  process.stdin.isTTY = process.stdout.isTTY = true;
+  vi.stubEnv('CLAUDE_BIN', join(t.stub, 'claude.mjs'));
+  vi.mocked(confirmWrite).mockImplementationOnce(async () => {
+    auto(t, 'cancel');
+    return true;
+  });
+  try {
+    await expect(run(t.root, {}, true)).rejects.toThrow('changed while waiting');
+  } finally {
+    [process.stdin.isTTY, process.stdout.isTTY] = tty;
+    vi.unstubAllEnvs();
+  }
+  expect(t.state().status).toBe('cancelled');
+  expect(t.sessions()).toHaveLength(2);
+  expect(existsSync(join(t.root, '.crewloop/auto/runner.json'))).toBe(false);
+});
+
+test('a failed commit stops the list, and resume commits the finished run', () => {
+  const t = setup([DONE], ['one']);
+  const hook = join(t.root, '.git/hooks/pre-commit');
+  writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  expect(auto(t, 'run', '--yes').out).toContain('git commit failed');
+  expect(t.state()).toMatchObject({ status: 'stopped', current: { task: 'one' } });
+  expect(t.tasksNow()).toContain('- [ ] one');
+
+  rmSync(hook);
+  const resumed = auto(t, 'resume', '--yes');
+  expect(resumed.code, resumed.out).toBe(0);
+  expect(t.sessions()).toHaveLength(1);
+  expect(t.commits()).toEqual(['feat: one']);
+});
+
+test('stops when the branch has changed, without committing there', () => {
+  const t = setup([{ ...DONE, switch: true }], ['one']);
+  expect(auto(t, 'run', '--yes').out).toContain('the branch is no longer');
+  expect(t.commits()).toEqual([]);
+  expect(auto(t, 'resume', '--yes').out).toContain('Switch to it first');
 });

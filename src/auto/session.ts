@@ -154,11 +154,18 @@ function startedAt(pid: number): string | undefined {
   return result.status === 0 ? result.stdout.trim() || undefined : undefined;
 }
 
+export interface Orphan {
+  pid: number;
+  ended: boolean;
+  group?: boolean;
+}
+
 /**
  * Ends a session whose runner was killed or crashed, as nothing else limits it. `ended` is false
- * when the process can't be shown to be that session, so it is left for the user.
+ * when what is running can't be shown to be that session, so it is left for the user. `group`
+ * means the session itself is gone and only its process group is left.
  */
-export function endOrphan(root: string): { pid: number; ended: boolean } | undefined {
+export function endOrphan(root: string): Orphan | undefined {
   if (runnerAlive(root) !== undefined) return;
   const child = readLock(root)?.child;
   // Never 0 or 1, which would signal far more than a session.
@@ -171,6 +178,9 @@ export function endOrphan(root: string): { pid: number; ended: boolean } | undef
   } else if (process.platform === 'win32' || !exists(-child.pid)) {
     // Nothing left of it, not even a command it started.
     return void removeLock(root);
+  } else {
+    // Without its leader, nothing shows the group is still the session's.
+    return { pid: child.pid, ended: false, group: true };
   }
   killTree(child.pid);
   removeLock(root);
@@ -178,7 +188,10 @@ export function endOrphan(root: string): { pid: number; ended: boolean } | undef
 }
 
 /** Says what became of a left-over session. */
-export function orphanNote({ pid, ended }: { pid: number; ended: boolean }): string {
+export function orphanNote({ pid, ended, group }: Orphan): string {
+  if (group) {
+    return `Processes in group ${pid}, from a runner that died, are still running and can't be confirmed as its session. Check them (pgrep -g ${pid}), end them, then delete .crewloop/auto/runner.json.`;
+  }
   return ended
     ? `Ended a session (process ${pid}) left running by a runner that died.`
     : `A session (process ${pid}) from a runner that died may still be running. End it, then delete .crewloop/auto/runner.json.`;
@@ -259,6 +272,15 @@ export function runSession(
     });
     // A command left running can hold the output open after the session has gone.
     child.on('exit', () => {
+      // What it left running must not change files from here on, least of all during the commit.
+      // By group only, as the ID alone is free again. Windows has no such group to end.
+      if (process.platform !== 'win32' && child.pid !== undefined) {
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch {
+          // Nothing was left.
+        }
+      }
       grace = setTimeout(() => {
         child.stdout.destroy();
         child.stderr.destroy();

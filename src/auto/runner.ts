@@ -4,7 +4,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import * as p from '@clack/prompts';
-import { allRuns, locked, save, type Run } from '../runtime/state.js';
+import { allRuns, isOpen, locked, save, type Run } from '../runtime/state.js';
+import { budgetOf, tokensUsed } from '../runtime/tokens.js';
 import { confirmWrite } from '../wizard.js';
 import {
   clearControl,
@@ -52,9 +53,7 @@ export function judgeUsage(usage: Usage | undefined, limit: number): Verdict {
 export async function run(root: string, options: RunOptions, resume = false): Promise<void> {
   if (!isRepository(root)) throw new Error('crewloop auto needs a Git repository.');
   const prepared = setup(root);
-  const orphan = endOrphan(root);
-  if (orphan && !orphan.ended) throw new Error(orphanNote(orphan));
-  if (orphan) p.log.warn(orphanNote(orphan));
+  clearOrphan(root);
   if (runnerAlive(root) !== undefined) throw new Error('A runner is already working in this project. See crewloop auto status.');
   const saved = readState(root);
   const open = saved && saved.status !== 'done' && saved.status !== 'cancelled' ? saved : undefined;
@@ -82,13 +81,21 @@ export async function run(root: string, options: RunOptions, resume = false): Pr
   claude();
 
   await approve(prepared, queue, name, underWay && dirty(root), options);
+  // Again, as taking the lock forgets the session of a runner that died during the prompt.
+  clearOrphan(root);
   const release = lockRunner(root);
   try {
+    // A cancel or another runner may have got in while approval was awaited.
+    if (JSON.stringify(readState(root)) !== JSON.stringify(saved)) {
+      throw new Error('The list changed while waiting for approval. Nothing was run.');
+    }
     clearControl(root);
     if (!open) createBranch(root, name);
     const state: State = open ?? { status: 'running', branch: name, done: [] };
     // Resuming after a stop is a fresh approval, so the task gets its sessions again.
     if (state.status === 'stopped' && state.current) Object.assign(state.current, { sessions: 0, failures: 0 });
+    const tracked = taskRun(root, state.current);
+    if (tracked) allowMore(root, prepared, tracked.id);
     state.status = 'running';
     delete state.reason;
     saveState(root, state);
@@ -105,6 +112,22 @@ export async function run(root: string, options: RunOptions, resume = false): Pr
       release();
     }
   }
+}
+
+function clearOrphan(root: string): void {
+  const orphan = endOrphan(root);
+  if (orphan && !orphan.ended) throw new Error(orphanNote(orphan));
+  if (orphan) p.log.warn(orphanNote(orphan));
+}
+
+/** An approved resume allows a run over its token budget one more, as `resume` in the runtime does. */
+function allowMore(root: string, { config }: Setup, id: string): void {
+  change(root, id, (run) => {
+    if (!isOpen(run) || !run.overBudget) return;
+    const budget = budgetOf(config);
+    if (budget) run.allowance = tokensUsed(run) + budget;
+    delete run.overBudget;
+  });
 }
 
 async function approve(prepared: Setup, queue: string[], name: string, leftovers: boolean, options: RunOptions) {
@@ -134,7 +157,8 @@ function finish(root: string, state: State, status: State['status'], reason?: st
   state.reason = reason;
   if (status === 'cancelled') {
     const run = taskRun(root, state.current);
-    if (run) change(root, run.id, (r) => void (r.status = 'cancelled'));
+    // A run that finished or gave up keeps saying so.
+    if (run) change(root, run.id, (r) => void (isOpen(r) && (r.status = 'cancelled')));
     delete state.current;
   }
   saveState(root, state);
@@ -230,7 +254,7 @@ async function drive(root: string, prepared: Setup, state: State, queue: string[
     }
     if (tracked && closed(tracked)) return finish(root, state, 'stopped', gaveUp(current.task, tracked));
     if (tracked?.overBudget) {
-      return finish(root, state, 'stopped', `run ${tracked.id} is over its token budget. Raise tokenBudget, then resume`);
+      return finish(root, state, 'stopped', `run ${tracked.id} is over its token budget. crewloop auto resume allows it one more`);
     }
     if (current.sessions >= auto.maxSessionsPerTask) {
       return finish(root, state, 'stopped', `"${current.task}" used all ${auto.maxSessionsPerTask} sessions`);

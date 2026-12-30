@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Autonomous mode: `auto plan` writes a task list, and `auto run` works through it, one `claude -p` session per task, committing on its own branch, with `pause`, `stop`, `resume` and `cancel` and limits on tasks, sessions, time, context and usage. Real unattended runs are not yet verified. Run `update` so `.crewloop/auto/` is ignored by Git.
+- Autonomous mode: `auto plan` writes a task list, and `auto run` works through it, one `claude -p` session per task, committing on its own branch, with `pause`, `stop`, `resume` and `cancel` and limits on tasks, sessions, time, context and usage. `auto resume` allows a run over its token budget one more. Real unattended runs are not yet verified. Run `update` so `.crewloop/auto/` is ignored by Git.
 - Fixed: `gate` now says a blocked or unreadable-report warning before the next step, another agent starting keeps the unreadable one, and `resume` names a run it takes over from another chat. Run `update` to get it.
 - Token budget per run: set `config tokenBudget <tokens>` and a run that uses more pauses and asks you. Off by default. It is checked between steps, so one agent can overshoot, and it relies on Claude Code's internal transcript format. Run `update` to get it.
 - Fixed: `status` and the Stop hook now warn of a blocked worker, another agent starting no longer drops that warning, hand-overs already stated aren't repeated, and a finally rejected report now hands over the next step.

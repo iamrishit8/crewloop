@@ -1,7 +1,7 @@
 /** `crewloop auto plan`, the controls and `status`. */
 import { randomUUID } from 'node:crypto';
 import * as p from '@clack/prompts';
-import { allRuns, locked, save } from '../runtime/state.js';
+import { allRuns, isOpen, locked, save } from '../runtime/state.js';
 import { readInside } from '../writer.js';
 import {
   clearControl,
@@ -94,7 +94,7 @@ export function control(root: string, wanted: Control): void {
   if (id) {
     locked(root, () => {
       const run = allRuns(root).find((r) => r.id === id);
-      if (run) save(root, { ...run, status: 'cancelled' });
+      if (run && isOpen(run)) save(root, { ...run, status: 'cancelled' });
     });
   }
   state.status = 'cancelled';

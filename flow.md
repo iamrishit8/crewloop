@@ -125,7 +125,8 @@ For each task:
 
 1. Write `handoff.md`: tasks done, the last session's `HANDOFF:` text, the next task.
 2. Start `claude -p` with a new session ID, the task and the handoff, telling it to use the skill, not to commit and not to ask questions.
-3. The task is done only if its Crewloop run ended `done`. Then commit everything with a Conventional Commit and tick the task.
+3. When the session exits, end whatever is left in its process group (not on Windows; a command that started a group of its own is missed too).
+4. The task is done only if its Crewloop run ended `done`. Then commit everything with a Conventional Commit and tick the task.
 
 The first run a task's session starts is that task's run. An escalated or cancelled run is never revived: the list stops, and `resume` won't revive it either; look at the changes, then `auto cancel`. When the task needs another session, an unfinished run is moved to the new session ID and set active, so its starting commit, baseline, checks and retries stay. A second run started for the same task doesn't count. If there are changes but no run, the runner stops, because a new run would treat them as already there.
 
@@ -139,9 +140,9 @@ The first run a task's session starts is that task's run. An escalated or cancel
 | The task's run escalated or was cancelled | Stop, without reviving it |
 | `maxSessionsPerTask` or `maxTasks` reached, run over its token budget, branch changed, commit fails | Stop |
 
-A step ends when no agent is working and the run's state has changed since the request. Sessions ended by pause or usage don't count against the task.
+A step ends when no agent is working and the run's state has changed since the request. Sessions ended by pause or usage don't count against the task. Only workers, testers and evaluators count as working: a running `crewloop-scout` doesn't, so a context, pause or usage stop can end it mid-search, and the next session has to search again.
 
-Controls are written to `.crewloop/auto/control`. `pause` ends the session at the next step and keeps the run. `stop` lets the current task finish. `cancel` kills the session and cancels its run, leaving changes in place. `resume` asks for approval again, stays on the list's branch, and accepts uncommitted changes only when a run covers the current task. Resuming after a stop gives the task its sessions again. A second runner is refused while one is alive; a crashed one is detected by its process ID. Ctrl+C, closing the terminal or a kill signal ends the session with the runner. A runner killed outright can't do that, so the lock records the session's process ID and start time, and the next `run`, `resume`, `plan`, `status` or control ends the orphan. If it can't be shown to be the same process, it is reported and left.
+Controls are written to `.crewloop/auto/control`. `pause` ends the session at the next step and keeps the run. `stop` lets the current task finish. `cancel` kills the session and cancels its run, leaving changes in place. `resume` asks for approval again, stays on the list's branch, and accepts uncommitted changes only when a run covers the current task. Resuming after a stop gives the task its sessions again, and an approved resume gives a run over its token budget one more budget. `cancel` leaves a finished or escalated run as it is. If the list changes while approval is awaited, nothing runs. A second runner is refused while one is alive; a crashed one is detected by its process ID. Ctrl+C, closing the terminal or a kill signal ends the session with the runner. A runner killed outright can't do that, so the lock records the session's process ID and start time, and the next `run`, `resume`, `plan`, `status` or control ends the orphan. If it can't be shown to be the same process, or the session is gone and only its process group is left, it is reported and left.
 
 ## What is enforced
 
