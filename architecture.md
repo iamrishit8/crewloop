@@ -1,6 +1,6 @@
 # Architecture
 
-The installer, its update, check and removal commands, the enforced loop and project memory and token statistics exist.
+The installer, its update, check and removal commands, the enforced loop, project memory and token statistics all exist.
 
 ## Overview
 

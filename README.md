@@ -4,7 +4,7 @@ A self-checking agent crew for [Claude Code](https://claude.com/claude-code). Wo
 
 It runs inside your own Claude Code chat. No API key and no separate service.
 
-> **Early release.** The loop has been tried on small tasks on macOS. Its token cost has not yet been benchmarked against a plain Claude Code session.
+> **Early release.** Tried on small tasks on macOS. In the [first benchmark](https://github.com/iamrishit8/crewloop/blob/main/benchmark.md) it cost 1.85 times as much as a plain Claude Code session, and passed no more tasks. Use it for the enforced checks, not to save money.
 
 ## Quick start
 
@@ -50,7 +50,7 @@ Hooks and scripts, not just prompts:
 
 It guards against skipped steps, not against a model that deliberately cancels a run. After three blocked stops with no progress, the run pauses so you are never stuck.
 
-## Built to save tokens
+## Keeping token use down
 
 | Role | Balanced | Economy | Quality |
 |---|---|---|---|
@@ -61,7 +61,7 @@ It guards against skipped steps, not against a model that deliberately cancels a
 
 The orchestrator is your session's own model. Scripts run checks, count retries and add up scores. Agents exchange file paths and short reports.
 
-More agents can still cost more than one session, especially on small tasks.
+Routing cost 43% less than running every agent on Opus. A plain session is still cheaper than either. See the [benchmark](https://github.com/iamrishit8/crewloop/blob/main/benchmark.md).
 
 ## Project memory
 
@@ -76,17 +76,15 @@ More agents can still cost more than one session, especially on small tasks.
 | `npx crewloop init --yes` | Accept the defaults |
 | `npx crewloop init --dry-run` | Show changes, write nothing |
 | `npx crewloop init --force` | Replace files you edited, keeping a backup |
-| `/crewloop <task>` | Run a task in Claude Code |
-
-Arriving in the next release:
-
-| Command | Does |
-|---|---|
 | `npx crewloop update` | Reapply your saved settings with the version you run. `--dry-run` previews; `--force` replaces edited files, keeping a backup |
 | `npx crewloop doctor` | Report a broken or outdated setup, without changing anything |
 | `npx crewloop config` | Change settings by answering the questions again |
 | `npx crewloop config <key> <value>` | Set one value, such as `workers 2` or `models.worker.model opus` |
+| `npx crewloop stats` | Tokens per run, by agent and model. `--last 10`, `--all` or `--json` |
 | `npx crewloop uninstall` | Remove what Crewloop added. It asks first; `--yes` skips, `--dry-run` previews, `--force` also removes edited files after a backup |
+| `/crewloop <task>` | Run a task in Claude Code |
+
+Upgrading from 0.1.0: run `npx crewloop@latest update` in your project.
 
 ## What gets installed
 
@@ -103,9 +101,7 @@ Your edited files are never overwritten without `--force`. If your linter or for
 
 ## Removing it
 
-From the next release, `npx crewloop uninstall` removes unchanged installed files, its hooks and its `CLAUDE.md` section. Your other settings, edited files and notes stay.
-
-In 0.1.0 there is no uninstall command. Delete `.crewloop/`, `.claude/skills/crewloop/` and `.claude/agents/crewloop-*`, then remove the Crewloop section from `CLAUDE.md` and the hooks that mention `.crewloop` from `.claude/settings.json`.
+`npx crewloop uninstall` removes unchanged installed files, its hooks and its `CLAUDE.md` section. Your other settings, edited files and notes stay.
 
 ## Development
 

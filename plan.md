@@ -13,9 +13,9 @@
 | 2 | Setup wizard and agent templates | Done |
 | 3 | Enforced workflow loop | Done |
 | 4 | Project memory | Done |
-| 5 | Token measurement and tuning | Next |
-| 6 | Safe update and uninstall | |
-| 7 | Public release | |
+| 5 | Token measurement and tuning | Measured; tuning open |
+| 6 | Safe update and uninstall | Done |
+| 7 | Public release | Demo and trials open |
 
 ## Default workflow
 
@@ -149,9 +149,9 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 ## Phase 5: Token measurement and tuning
 
 - [x] `crewloop stats`: tokens by run, agent and model
-- [ ] Benchmark of about 10 tasks across all three tiers
-- [ ] Compare one plain session, all agents on one model, and Crewloop's routing
-- [ ] Tune models, effort, prompts and tier rules from the results
+- [x] Benchmark of about 10 tasks across all three tiers
+- [x] Compare one plain session, all agents on one model, and Crewloop's routing
+- [ ] Tune models, effort, prompts and tier rules from the results (needs harder tasks; see decision 031)
 - [x] CI limit on the size of installed prompts
 
 **Main metric:** tokens and cost per *accepted* task, so cheap failures don't look efficient.
@@ -170,11 +170,11 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 ## Phase 7: Public release
 
 - [ ] README with quick start and demo (quick start done; demo to record)
-- [ ] MIT license (done), contribution guide, issue templates
-- [ ] Run Graphify on the finished repo and commit the project graph
-- [ ] Final pass on `architecture.md` and `flow.md`
+- [x] MIT license, contribution guide, issue templates
+- [x] Run Graphify on the finished repo and commit the project graph
+- [x] Final pass on `architecture.md` and `flow.md`
 - [ ] Trial on several real projects
-- [x] Publish to npm after owner approval (0.1.0)
+- [x] Publish to npm after owner approval (0.1.0, 0.2.0)
 
 **Exit:** a new user goes from `npx crewloop init` to a finished run using only the README.
 
