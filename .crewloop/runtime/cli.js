@@ -7,8 +7,9 @@ import { BUDGET, differing, fingerprint, runChecks, runGate, snapshot, startingP
 import { addDecision, addLesson } from './memory.js';
 import { covers, readParts, sweepTests } from './ownership.js';
 import { prove } from './proof.js';
-import { fail, missing, nextStep } from './rules.js';
+import { fail, missing, nextStep, warnings } from './rules.js';
 import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, save } from './state.js';
+import { budgetOf, checkBudget, tokensUsed } from './tokens.js';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const session = process.env.CLAUDE_CODE_SESSION_ID ?? '';
 const [command, ...args] = process.argv.slice(2);
@@ -33,9 +34,37 @@ function update(run, change) {
         return fresh;
     });
 }
+/** Clears a pending hand-over. Unlike other commands, this is not progress. */
+function heard(run) {
+    locked(root, () => {
+        const fresh = allRuns(root).find((r) => r.id === run.id) ?? run;
+        delete fresh.handoff;
+        save(root, fresh);
+    });
+}
 const summary = (run) => `${run.id}: ${run.status}, retries ${run.retries}${run.score === undefined ? '' : `, score ${run.score}`}`;
 const folder = (id) => relative(root, runDir(root, id)).replaceAll('\\', '/');
 const next = (run) => console.log(nextStep(run, loadSettings(root), fingerprint(root, run.base)));
+/** The next step, unless the run has just gone over its token budget. */
+const budgeted = (run) => next(checkBudget(root, run, loadSettings(root)));
+function resume() {
+    let run = currentRun(root, session);
+    // A run its budget paused may be resumed from another chat.
+    if (!run || !isOpen(run))
+        run = allRuns(root).find((r) => r.status === 'paused' && r.overBudget) ?? open();
+    const budget = budgetOf(loadSettings(root));
+    next(update(run, (fresh) => {
+        if (session && fresh.session && fresh.session !== session) {
+            (fresh.earlier ??= []).push({ session: fresh.session, until: Date.now() });
+            fresh.session = session;
+        }
+        // One more budget on top of what is already used.
+        if (fresh.overBudget && budget)
+            fresh.allowance = tokensUsed(fresh) + budget;
+        delete fresh.overBudget;
+        fresh.status = 'active';
+    }));
+}
 function start(words) {
     const [tier, name = 'task'] = words.filter((word) => word !== '--fix');
     if (tier !== 'trivial' && tier !== 'small' && tier !== 'solo' && tier !== 'full')
@@ -144,7 +173,8 @@ function gate(run, budget) {
 }
 function finish() {
     let run = open();
-    if (run.status === 'paused')
+    // Finishing costs no more tokens, so a budget pause doesn't stop it.
+    if (run.status === 'paused' && !run.overBudget)
         stop('The run is paused. Resume it first.');
     const before = missing(run, fingerprint(root, run.base)).filter((stage) => stage !== 'gate');
     if (before.length || run.awaitingFix) {
@@ -155,7 +185,7 @@ function finish() {
     const deadline = Date.now() + BUDGET;
     run = gate(run, deadline - Date.now());
     if (missing(run, fingerprint(root, run.base)).length) {
-        next(run);
+        budgeted(run);
         process.exit(1);
     }
     const unproven = proof(run, deadline);
@@ -187,7 +217,7 @@ function proof(run, deadline) {
     if (result.kind === 'failed') {
         console.log(result.why);
         const tree = fingerprint(root, run.base);
-        next(update(run, (fresh) => fail(fresh, settings, 'proof', [result.why], tree)));
+        budgeted(update(run, (fresh) => fail(fresh, settings, 'proof', [result.why], tree)));
         process.exit(1);
     }
     const note = `No proof of the fix: ${result.why}.`;
@@ -230,30 +260,32 @@ function record(kind, [first, ...rest]) {
 }
 const commands = {
     start: () => start(args),
-    gate: () => next(gate(open())),
+    gate: () => budgeted(gate(open())),
     finish,
     prove: () => skipProof(args),
     lesson: () => record('lesson', args),
     decision: () => record('decision', args),
     status: () => {
         const last = currentRun(root, session);
-        if (last && !isOpen(last))
+        if (last && !isOpen(last)) {
             console.log(summary(last));
-        let run = open();
-        // Printed here, so the hooks needn't repeat it. Unlike other commands, this is not progress.
-        if (run.handoff) {
-            run = locked(root, () => {
-                const fresh = allRuns(root).find((r) => r.id === run.id) ?? run;
-                delete fresh.handoff;
-                save(root, fresh);
-                return fresh;
-            });
+            // An escalation still waiting to be handed over is said here instead.
+            if (last.handoff) {
+                process.stdout.write(warnings(last));
+                next(last);
+                heard(last);
+            }
         }
+        const run = open();
         console.log(summary(run));
+        process.stdout.write(warnings(run));
         next(run);
+        // Printed here, so the hooks needn't repeat it.
+        if (run.handoff)
+            heard(run);
     },
     pause: () => next(update(open(), (r) => void (r.status = 'paused'))),
-    resume: () => next(update(open(), (r) => void (r.status = 'active'))),
+    resume,
     cancel: () => next(update(open(), (r) => void (r.status = 'cancelled'))),
 };
 const handler = commands[command ?? ''];

@@ -5,6 +5,7 @@
   "profile": "balanced",
   "passScore": 80,
   "maxRetries": 3,
+  "tokenBudget": 0,
   "commands": {
     "test": "npm run test",
     "lint": "npm run lint",

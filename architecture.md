@@ -49,6 +49,7 @@ npx crewloop init
 | `runtime/checks.js` | Baseline and gate (built-in and custom checks), diff, tree fingerprint and file snapshots | No |
 | `runtime/proof.js` | Check that a fix's changed tests fail on the starting code, in a temporary copy | No |
 | `runtime/ownership.js` | Read the contract's `Part` lines, match paths to them and resolve where an edit would land | No |
+| `runtime/tokens.js` | Read token use from Claude Code's transcripts (also for `stats`) and pause a run over its budget | No |
 | `runtime/state.js` | Run state and locking | No |
 | `runtime/memory.js` | Record, merge, cap and select lessons; append decisions | No |
 | Memory files | Store decisions and lessons | Only matching lessons reach agents |
@@ -67,5 +68,5 @@ The runtime is written in `src/runtime/`, compiled, and copied into `.crewloop/r
 - `.crewloop/manifest.json` records a hash of what the writer wrote. A file that no longer matches was edited by the user and is left alone.
 - The writer refuses paths that resolve outside the project.
 - Agents never change the Git index.
-- `stats` reads Claude Code's transcripts, whose format is internal and may change. Only the npm package depends on it, never the installed workflow.
+- Claude Code's transcript format is internal and may change. One parser, `runtime/tokens.js`, reads it: for `stats`, and in the installed workflow only when a token budget is set. Anything it can't read counts as no tokens, so it never blocks.
 - Project check commands come from the user's config, and the user confirms them during setup.

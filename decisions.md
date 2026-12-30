@@ -115,3 +115,6 @@ Owner's decision. Autonomous mode may run a script that starts a new claude -p s
 
 ## 034: Excuse an already failing check as a whole
 2026-12-30. A check that failed when the run started doesn't fail the gate until it has passed once. Comparing individual failures would need a parser for every test runner, and comparing raw output is unreliable. The cost is that new failures inside that check pass the gate, so the tester and evaluator get the starting output to compare against.
+
+## 035: Read transcripts in the installed workflow only for a token budget
+2026-12-31. A budget needs token counts during a run, and transcripts are the only source. This narrows decision 030: the runtime now reads them too, through one parser shared with `stats`, but only when `tokenBudget` is above 0. It counts input, cache write and output tokens; cache reads are cheap and would swamp the rest. It fails open, so a format change silently removes the limit rather than stopping anyone's run.

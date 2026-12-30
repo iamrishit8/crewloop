@@ -49,7 +49,7 @@ export function artifacts(config: Config): Artifact[] {
 function runtime(): Artifact[] {
   // Resolves to dist/runtime whether this module runs from src/ or dist/.
   const folder = new URL('../dist/runtime/', import.meta.url);
-  const files = ['state.js', 'rules.js', 'checks.js', 'memory.js', 'proof.js', 'ownership.js', 'cli.js', 'hook.js'].map((name) => ({
+  const files = ['state.js', 'rules.js', 'checks.js', 'memory.js', 'proof.js', 'ownership.js', 'tokens.js', 'cli.js', 'hook.js'].map((name) => ({
     path: `.crewloop/runtime/${name}`,
     kind: 'owned' as const,
     // The user's linter shouldn't check our files.

@@ -26,6 +26,8 @@ export interface Run {
   skipProof?: string;
   status: Status;
   session: string;
+  /** Chats the run was resumed from, each with when it left, so their tokens still count. */
+  earlier?: { session: string; until: number }[];
   created: number;
   /** When the run stopped being open, so its token use can be told apart from later chat. */
   ended?: number;
@@ -42,8 +44,15 @@ export interface Run {
   testing?: Record<string, { files: Snapshot; swept?: boolean }>;
   /** Agents that have started and not yet reported, by ID, as their type. */
   working?: Record<string, string>;
-  /** Set by an accepted report until the orchestrator has been told the next step. */
-  handoff?: { blocked?: boolean };
+  /**
+   * Set by a report until the orchestrator has been told the next step. `unread`: a report was
+   * finally rejected. `held`: another agent has started, so only the warning waits.
+   */
+  handoff?: { blocked?: boolean; unread?: boolean; held?: boolean };
+  /** Set while the token budget has the run paused. */
+  overBudget?: { used: number; limit: number };
+  /** What the run may use in all, once resumed over its budget. */
+  allowance?: number;
   /** Passed stages, each with the working-tree fingerprint it passed on. */
   passed: Partial<Record<Stage, string>>;
   /** What the last failure was, to send back to a worker. */
@@ -70,6 +79,8 @@ export interface Run {
 export interface Settings {
   passScore: number;
   maxRetries: number;
+  /** Unset in configs saved by 0.2.0. */
+  tokenBudget?: number;
   commands: Record<string, string>;
   models: { finalRetry: { model: string; effort: string } };
 }

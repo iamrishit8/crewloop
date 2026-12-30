@@ -19,6 +19,9 @@ test("takes models from the saved profile unless they're overridden", () => {
 
 test.each([
   { workers: 9 },
+  { tokenBudget: -1 },
+  { tokenBudget: 1.5 },
+  { tokenBudget: '1000' },
   { passScore: '80' },
   { profile: 'cheap' },
   { version: 2 },

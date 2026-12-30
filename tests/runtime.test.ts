@@ -1,13 +1,15 @@
 // Drives the installed scripts the way Claude Code would, without any model.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { fingerprint, notStarted, runChecks, runGate, startingPoint, writeDiff } from '../src/runtime/checks.js';
 import { project } from './helpers.js';
 
 const GOOD = 'export const value = 1;\n';
 const SESSION = 'session-1';
+afterEach(() => vi.unstubAllEnvs());
+
 const passing = { verdict: 'pass', failures: [] };
 const ratings = (n: number) => ({ criteria: n, correctness: n, quality: n, security: n, unmet: [], critical: [], fixes: [] });
 
@@ -1029,4 +1031,161 @@ test("a tester that changed source keeps its own serious failures, naming at mos
   expect(changed).toContain('src/f19.js and 2 more; revert them');
   expect(changed).not.toContain('src/f20.js');
   expect(own).toEqual(['rounding is wrong']);
+});
+
+/** A run under a budget, with a transcript the test writes into. */
+function budgeted(tier: string, tokenBudget?: number) {
+  const t = setup();
+  const config = join(t.root, '.crewloop/config.json');
+  const settings = JSON.parse(readFileSync(config, 'utf8'));
+  writeFileSync(config, JSON.stringify({ ...settings, tokenBudget }));
+  const claude = project();
+  vi.stubEnv('CLAUDE_CONFIG_DIR', claude);
+  mkdirSync(join(claude, 'projects/p'), { recursive: true });
+  let replies = 0;
+  const spend = (output: number, chat = SESSION) =>
+    appendFileSync(
+      join(claude, `projects/p/${chat}.jsonl`),
+      `${JSON.stringify({
+        type: 'assistant',
+        timestamp: new Date().toISOString(),
+        message: { id: `m${replies++}`, model: 'sonnet', usage: { output_tokens: output, cache_read_input_tokens: 1_000_000 } },
+      })}\n`,
+    );
+  t.cli('start', tier, 'demo');
+  return { ...t, claude, spend };
+}
+
+test.each([undefined, 0])('with a budget of %s, nothing is paused', (budget) => {
+  const t = budgeted('small', budget);
+  t.spend(5000);
+  expect(t.launch('worker')).toBeUndefined();
+  t.work('export const value = 2;\n');
+  t.cli('gate');
+  expect(t.state().status).toBe('active');
+});
+
+test('a run over its budget is paused before an agent starts, and each resume allows one more', () => {
+  const t = budgeted('full', 1000);
+  t.spend(900);
+  expect(t.launch('worker')).toBeUndefined();
+  t.spend(200);
+  const denied = t.launch('worker');
+  expect(denied).toContain('used 1,100 tokens, over its budget of 1,000');
+  expect(denied).toContain('Ask the user');
+  expect(denied).toMatch(/cli\.js resume[\s\S]*cli\.js cancel/);
+  expect(denied).not.toContain('finish');
+  expect(t.state().status).toBe('paused');
+  expect(t.launch('scout')).toContain('over its budget');
+  expect(t.cli('finish')).toContain('over its budget');
+
+  expect(t.cli('resume')).toContain('crewloop-worker');
+  t.spend(900);
+  expect(t.launch('worker')).toBeUndefined();
+  t.spend(200);
+  expect(t.launch('worker')).toContain('used 2,200 tokens, over its budget of 2,100');
+});
+
+test("counts its agents' tokens, pauses after a report and hands that over", () => {
+  const t = budgeted('full', 1000);
+  mkdirSync(join(t.claude, 'projects/p', SESSION, 'subagents'), { recursive: true });
+  t.spend(600);
+  t.spend(600, `${SESSION}/subagents/agent-a`);
+  t.work('export const value = 2;\n');
+  expect(t.state().status).toBe('paused');
+  expect(prompt(t)).toContain('over its budget of 1,000');
+});
+
+test('the gate pauses a run over its budget, and finishing is still allowed', () => {
+  const t = budgeted('trivial', 1000);
+  t.spend(10);
+  expect(t.cli('gate')).not.toContain('budget');
+  t.spend(2000);
+  expect(t.cli('gate')).toMatch(/over its budget[\s\S]*Every stage has passed[\s\S]*cli\.js finish/);
+  expect(t.state().status).toBe('paused');
+  expect(t.cli('finish')).toContain('Run complete');
+});
+
+test('a run resumed in another chat still counts the earlier one', () => {
+  const t = budgeted('full', 1000);
+  t.spend(1100);
+  t.launch('worker');
+  const resumed = spawnSync(process.execPath, ['.crewloop/runtime/cli.js', 'resume'], {
+    cwd: t.root,
+    encoding: 'utf8',
+    env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'second' },
+  }).stdout;
+  expect(resumed).toContain('crewloop-worker');
+  expect(t.state()).toMatchObject({ session: 'second', allowance: 2100, status: 'active' });
+});
+
+test.each(['missing', 'unreadable', 'unknown'])('a %s transcript means no limit', (how) => {
+  const t = budgeted('full', 1);
+  const file = join(t.claude, 'projects/p', `${SESSION}.jsonl`);
+  if (how === 'unreadable') mkdirSync(file);
+  if (how === 'unknown') writeFileSync(file, 'not json\nnull\n[1]\n{"type":"assistant","message":"new shape"}\n');
+  expect(t.launch('worker')).toBeUndefined();
+  t.work('export const value = 2;\n');
+  expect(t.cli('gate')).toContain('Gate passed');
+  expect(t.state().status).toBe('active');
+});
+
+test('status and the stop hook warn of a blocked worker, and the stop hook says it only once', () => {
+  const t = setup();
+  t.cli('start', 'full', 'demo');
+  t.agent('worker', 'STATUS: blocked', 'a');
+  expect(t.cli('status')).toContain('reported it was blocked');
+  t.agent('worker', 'STATUS: blocked', 'a');
+  expect(t.stop().reason).toContain('reported it was blocked');
+  expect(prompt(t)).toBeUndefined();
+});
+
+test('another agent starting keeps the blocked warning for the next hand-over', () => {
+  const t = setup();
+  t.cli('start', 'full', 'demo');
+  t.agent('worker', 'STATUS: blocked', 'a');
+  begin(t, 'b', 'crewloop-tester');
+  expect(prompt(t)).toBeUndefined();
+  t.agent('tester', passing, 'b');
+  expect(prompt(t)).toContain('reported it was blocked');
+});
+
+test('status after an escalation says it, so no hook repeats it', () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  for (let i = 0; i < 4; i++) {
+    t.work('export const value = 2;\n');
+    t.cli('gate');
+    t.agent('tester', { verdict: 'fail', failures: [`still wrong ${i}`] });
+  }
+  expect(t.cli('status')).toContain('Out of retries');
+  expect(prompt(t)).toBeUndefined();
+});
+
+test('a finally rejected report hands over the next step, saying it was unreadable', () => {
+  const t = setup();
+  t.cli('start', 'full', 'demo');
+  begin(t, 'a');
+  for (let i = 0; i < 3; i++) t.agent('worker', 'unreadable', 'a');
+  expect(prompt(t)).toMatch(/report couldn't be read[\s\S]*Start crewloop-worker/);
+});
+
+test('a budget pause keeps a still-running worker out of .crewloop/ and other parts', () => {
+  const t = budgeted('full', 1000);
+  writeFileSync(join(t.root, '.crewloop/runs', t.state().id, 'contract.md'), '## Parts\nPart 1: code.js\nPart 2: other.js\n');
+  const edit = (file: string) =>
+    t.hook({
+      hook_event_name: 'PreToolUse',
+      tool_name: 'Edit',
+      agent_type: 'crewloop-worker',
+      agent_id: 'a',
+      tool_input: { file_path: join(t.root, file) },
+    });
+  expect(edit('code.js')).toBeUndefined();
+  expect(edit('other.js')).toBeDefined();
+  t.spend(2000);
+  // A second worker is refused, which pauses the run while the first is still running.
+  expect(t.launch('worker')).toContain('over its budget');
+  expect(edit('other.js')).toBeDefined();
+  expect(edit('.crewloop/config.json')).toBeDefined();
 });

@@ -36,7 +36,7 @@ export function set(current: Config, key: string, value: string): Config {
   const [first, second, third, extra] = key.split('.');
   const number = /^\d+$/.test(value) ? Number(value) : value;
 
-  if (key === 'workers' || key === 'passScore' || key === 'maxRetries') {
+  if (key === 'workers' || key === 'passScore' || key === 'maxRetries' || key === 'tokenBudget') {
     Object.assign(config, { [key]: number });
   } else if (key === 'scout') {
     Object.assign(config, { scout: value === 'true' ? true : value === 'false' ? false : value });
@@ -62,7 +62,7 @@ export function set(current: Config, key: string, value: string): Config {
     Object.assign(config.models[second as keyof Config['models']], { [third]: value });
   } else {
     throw new Error(
-      `Unknown setting "${key}". Use workers, scout, profile, passScore, maxRetries, ` +
+      `Unknown setting "${key}". Use workers, scout, profile, passScore, maxRetries, tokenBudget, ` +
         'commands.<name> or models.<role>.<model|effort>.',
     );
   }

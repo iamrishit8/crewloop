@@ -105,11 +105,22 @@ Starting an agent, or running a command that prints the next step, also clears t
 
 This relies on the Claude Code docs: `UserPromptSubmit` also fires when a background agent reports back, and a background launch still triggers `PostToolUse`. It is not verified in a real session, so the skill runs `status` when no step arrives.
 
+A finally rejected report hands over the next step too, saying the report couldn't be read. `status` and the Stop hook give the same warnings as the hand-over, and what they or a denial state isn't repeated. An agent starting keeps an unsaid blocked warning until the next report. `status` after an escalation says it once.
+
+## Token budget
+
+`tokenBudget` in the config is off at 0, the default, and then no transcript is read. Otherwise it limits the input, cache write and output tokens (not cache reads) that the run's chat and agents have used since `start`, read from Claude Code's transcripts.
+
+It is checked before a Crewloop agent starts, after an accepted report, and at the gate (`gate`, or a `finish` that fails). Over budget, the run is paused, agents are refused, and the message gives the tokens used and the budget and says to ask the user: `resume` or `cancel`. `finish` still works once every stage has passed, as it costs nothing more. `resume` allows one more budget on top of what is used, and from another chat it takes over the newest run its budget paused, still counting the earlier chat.
+
+The budget is checked only between steps, so one agent, or a long stretch of your own session, can overshoot it. The transcript format is internal to Claude Code: with no transcript, or one Crewloop can't read, there is no limit and no error.
+
 ## What is enforced
 
 | Attempt | What happens |
 |---|---|
 | Start an agent with no open run | Denied |
+| Start a Crewloop agent in a run over its token budget | Denied, and the run is paused |
 | Start the tester before the gate passes, or the evaluator before the tester (solo: before the gate) | Denied |
 | Start a worker or tester in a solo run | Denied, with the next step |
 | Start the evaluator in a solo run on code it already failed | Denied (Git projects) |
@@ -127,7 +138,7 @@ This relies on the Claude Code docs: `UserPromptSubmit` also fires when a backgr
 
 ## File ownership
 
-The contract has a line per worker, `Part <n>: <path>, <path>`, optionally as a list item and with backticks. A path is a file, or a folder ending in `/` or `/**`; there are no other globs. The hook reads the contract on every edit, during an active run of this chat only, and compares where the path really leads, through `..` and links. Paths outside the project are allowed.
+The contract has a line per worker, `Part <n>: <path>, <path>`, optionally as a list item and with backticks. A path is a file, or a folder ending in `/` or `/**`; there are no other globs. The hook reads the contract on every edit, during an active or budget-paused run of this chat only, and compares where the path really leads, through `..` and links. Paths outside the project are allowed.
 
 A worker's first allowed edit claims the part holding that file, and later edits must stay in it. A path listed in two parts claims neither. Test files are the same ones the proof of a fix counts. With no contract, no `Part` lines, or one that can't be read, workers are not restricted and `gate` prints a warning in small and full runs. Any line that starts like a part line (with a heading, list or bold marker) but can't be read counts as unreadable. A listed folder that exists needs no slash. The tester and `.crewloop/` rules still apply.
 

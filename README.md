@@ -97,6 +97,12 @@ The orchestrator is your session's own model. Scripts run checks, count retries 
 
 Routing cost 43% less than running every agent on Opus. A plain session is still cheaper than either. See the [benchmark](https://github.com/iamrishit8/crewloop/blob/main/benchmark.md).
 
+### Token budget
+
+Off by default. `npx crewloop config tokenBudget 500000` pauses a run that has used more than that and asks you; `resume` allows one more budget, and `0` turns it off. It counts input, cache write and output tokens, not cache reads, of the chat and its agents since the run started.
+
+It is checked between steps (before an agent starts, after its report and at the gate), so one agent can overshoot. It reads Claude Code's transcripts, whose format is internal: if they can't be read, there is no limit.
+
 ## Project memory
 
 - `decisions.md`: choices that are costly to reverse.

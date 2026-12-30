@@ -8,8 +8,9 @@ import { join } from 'node:path';
 import { differing, fingerprint, snapshot } from './checks.js';
 import { relevantLessons } from './memory.js';
 import { acceptTests, fold, inProject, isTest, owns, readParts, sweepTests } from './ownership.js';
-import { fail, failedReview, holds, judge, missing, nextStep } from './rules.js';
+import { fail, failedReview, holds, judge, missing, nextStep, warnings } from './rules.js';
 import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, runsDir, save, type Run } from './state.js';
+import { checkBudget } from './tokens.js';
 
 interface Event {
   hook_event_name: string;
@@ -86,12 +87,24 @@ function beforeTool(root: string, event: Event, run: Run | undefined): void {
     return;
   }
   if (EDIT_TOOLS.includes(event.tool_name ?? '')) {
-    if (run?.status === 'active') beforeEdit(root, event, run);
+    // A budget pause can catch agents still running, so they stay held to their files.
+    if (run && (run.status === 'active' || (run.status === 'paused' && run.overBudget))) beforeEdit(root, event, run);
     return;
   }
 
   const agent = event.tool_input?.subagent_type;
-  if (!agent?.startsWith('crewloop-') || agent === 'crewloop-scout') return;
+  if (!agent?.startsWith('crewloop-')) return;
+  if (run && (run.status === 'active' || (run.status === 'paused' && run.overBudget))) {
+    const settings = loadSettings(root);
+    const checked = checkBudget(root, run, settings);
+    if (checked.overBudget) {
+      deny(warnings(checked) + nextStep(checked, settings, fingerprint(root, run.base)));
+      // Just said.
+      if (checked.handoff) change(root, run.id, (fresh) => void delete fresh.handoff);
+      return;
+    }
+  }
+  if (agent === 'crewloop-scout') return;
   if (!run || !isOpen(run)) {
     return deny('No Crewloop run is open. Start one first: node .crewloop/runtime/cli.js start <small|solo|full> <name>');
   }
@@ -121,8 +134,9 @@ function agentStarting(root: string, event: Event, run: Run): void {
   if (REPORTERS.includes(agent)) {
     change(root, run.id, (fresh) => {
       (fresh.working ??= {})[id] = agent;
-      // Whoever started it has moved on from the last step.
-      delete fresh.handoff;
+      // Whoever started it has moved on from the last step, but hasn't heard of a blocked worker.
+      if (fresh.handoff?.blocked) fresh.handoff = { blocked: true, held: true };
+      else delete fresh.handoff;
       if (!found) return;
       sweepTests(root, fresh);
       (fresh.testing ??= {})[id] = { files: found };
@@ -165,7 +179,7 @@ function agentStopped(root: string, event: Event, run: Run): void {
   }
   const tree = fingerprint(root, run.base);
 
-  change(root, run.id, (fresh) => {
+  const updated = change(root, run.id, (fresh) => {
     // Whether or not the report can be read.
     if (before) acceptTests(root, fresh, before);
     if (verdict.kind === 'invalid') {
@@ -180,11 +194,13 @@ function agentStopped(root: string, event: Event, run: Run): void {
       } else {
         delete fresh.testing?.[id];
         delete fresh.working?.[id];
+        fresh.handoff = { ...fresh.handoff, unread: true, held: undefined };
       }
       return;
     }
     delete fresh.working?.[id];
     (fresh.handoff ??= {}).blocked ||= verdict.kind === 'blocked' || undefined;
+    delete fresh.handoff.held;
     delete fresh.rejected[id];
     delete fresh.testing?.[id];
     fresh.stalls = 0;
@@ -213,13 +229,15 @@ function agentStopped(root: string, event: Event, run: Run): void {
       fresh.passed.evaluate = tree;
     }
   });
+  // The hand-over that follows says so, if this pauses the run.
+  if (updated && verdict.kind !== 'invalid') checkBudget(root, updated, settings);
 }
 
 /** Tells the orchestrator the next step, once, after its agents have reported. */
 function handOver(root: string, event: Event, run: Run): void {
   // A run that has just escalated is closed, but the orchestrator still has to hear it.
   const due = (r: Run) =>
-    r.handoff && (isOpen(r) || r.status === 'escalated') && !Object.values(r.working ?? {}).includes('crewloop-worker');
+    r.handoff && !r.handoff.held && (isOpen(r) || r.status === 'escalated') && !Object.values(r.working ?? {}).includes('crewloop-worker');
   // An event inside a subagent isn't the orchestrator's.
   if (event.agent_id || run.session !== event.session_id || !due(run)) return;
 
@@ -228,10 +246,7 @@ function handOver(root: string, event: Event, run: Run): void {
   let step: string | undefined;
   change(root, run.id, (fresh) => {
     if (!due(fresh)) return;
-    const blocked = fresh.handoff!.blocked
-      ? "A worker reported it was blocked. Don't start it again unchanged: fix what its report names, or pause and ask the user.\n"
-      : '';
-    step = `Crewloop run ${fresh.id}:\n${blocked}${nextStep(fresh, settings, tree)}`;
+    step = `Crewloop run ${fresh.id}:\n${warnings(fresh)}${nextStep(fresh, settings, tree)}`;
     delete fresh.handoff;
   });
   if (step) reply({ hookSpecificOutput: { hookEventName: event.hook_event_name, additionalContext: step } });
@@ -244,9 +259,16 @@ function sessionStopping(root: string, event: Event, run: Run): void {
 
   const settings = loadSettings(root);
   const tree = fingerprint(root, run.base);
+  let warned = '';
   const updated = change(root, run.id, (fresh) => {
     fresh.stalls++;
-    if (fresh.stalls > MAX_STALLS) fresh.status = 'paused';
+    if (fresh.stalls > MAX_STALLS) {
+      fresh.status = 'paused';
+      return;
+    }
+    // Said in the reason below.
+    warned = warnings(fresh);
+    delete fresh.handoff;
   });
   if (!updated) return;
   if (updated.status === 'paused') {
@@ -256,7 +278,7 @@ function sessionStopping(root: string, event: Event, run: Run): void {
   const left = missing(updated, tree);
   reply({
     decision: 'block',
-    reason: `Crewloop run ${run.id} is not finished${left.length ? ` (missing: ${left.join(', ')})` : ''}. ${nextStep(updated, settings, tree)}\nTo ask the user something or stop, first run: node .crewloop/runtime/cli.js pause (or cancel).`,
+    reason: `Crewloop run ${run.id} is not finished${left.length ? ` (missing: ${left.join(', ')})` : ''}. ${warned}${nextStep(updated, settings, tree)}\nTo ask the user something or stop, first run: node .crewloop/runtime/cli.js pause (or cancel).`,
   });
 }
 

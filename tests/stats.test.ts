@@ -60,6 +60,15 @@ test('a run without an end stops where the next one in that chat starts', () => 
   expect(collect(root, 1).map((r) => r.id)).toEqual(['two']);
 });
 
+test('a run resumed in a chat that started another run keeps counting there', () => {
+  const root = setup(
+    { 'projects/p/s1.jsonl': reply('a', 2000, 1), 'projects/p/s2.jsonl': reply('b', 8000, 2) },
+    run({ session: 's2', status: 'active', ended: undefined, earlier: [{ session: 's1', until: 7000 }] }),
+    run({ id: 'two', session: 's2', created: 3000, ended: 4000 }),
+  );
+  expect(collect(root).find((r) => r.id === 'one')!.rows[0]?.output).toBe(3);
+});
+
 test('says so when the transcript is not on this computer', () => {
   const root = setup({}, run({ session: '../../etc' }), run({ id: 'two', session: '' }));
   expect(format(collect(root))).toContain('No transcript for this run');

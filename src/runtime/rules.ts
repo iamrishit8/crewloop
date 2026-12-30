@@ -20,6 +20,11 @@ const CLI = 'node .crewloop/runtime/cli.js';
 export function nextStep(run: Run, settings: Settings, tree: string): string {
   if (run.status === 'done') return 'The run is complete.';
   if (run.status === 'cancelled') return 'The run was cancelled.';
+  if (run.status === 'paused' && run.overBudget) {
+    const [used, limit] = [run.overBudget.used, run.overBudget.limit].map((n) => n.toLocaleString('en-US'));
+    const finish = run.awaitingFix || missing(run, tree).length ? '' : `\nEvery stage has passed, so you can still run: ${CLI} finish`;
+    return `Paused: this run has used ${used} tokens, over its budget of ${limit}. Ask the user whether to continue: ${CLI} resume (allows one more budget) or ${CLI} cancel.${finish}`;
+  }
   if (run.status === 'paused') return `Paused. Continue with: ${CLI} resume`;
   if (run.status === 'escalated') {
     return 'Out of retries. Stop and tell the user what was tried and what still fails.';
@@ -49,6 +54,15 @@ export function nextStep(run: Run, settings: Settings, tree: string): string {
     default:
       return `Check each acceptance criterion yourself, then run: ${CLI} finish`;
   }
+}
+
+/** What the orchestrator has yet to hear about its agents, to put before the next step. */
+export function warnings({ handoff }: Run): string {
+  const blocked = handoff?.blocked
+    ? "A worker reported it was blocked. Don't start it again unchanged: fix what its report names, or pause and ask the user.\n"
+    : '';
+  const unread = handoff?.unread ? "An agent's report couldn't be read, so it counts for nothing.\n" : '';
+  return blocked + unread;
 }
 
 /** A solo reviewer doesn't get a second look at code it failed. Always false without Git. */

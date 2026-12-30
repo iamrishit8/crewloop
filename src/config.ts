@@ -29,6 +29,8 @@ export interface Config {
   profile: Profile;
   passScore: number;
   maxRetries: number;
+  /** Tokens a run may use before it pauses to ask. 0 is off. */
+  tokenBudget: number;
   commands: Commands;
   models: Record<Role, ModelChoice>;
 }
@@ -75,6 +77,7 @@ export function defaultConfig(commands: Commands): Config {
     profile: 'balanced',
     passScore: 80,
     maxRetries: 3,
+    tokenBudget: 0,
     commands,
     models: structuredClone(PROFILE_MODELS.balanced),
   };
@@ -114,6 +117,9 @@ export function validate(config: Config): void {
     if (!Number.isInteger(value) || value < min || value > max) {
       fail(key, `a whole number from ${min} to ${max}`);
     }
+  }
+  if (!Number.isSafeInteger(config.tokenBudget) || config.tokenBudget < 0) {
+    fail('tokenBudget', 'a whole number of tokens, or 0 for no budget');
   }
   if (typeof config.scout !== 'boolean') fail('scout', 'true or false');
   for (const [name, command] of Object.entries(config.commands)) {
