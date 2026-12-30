@@ -66,6 +66,36 @@ test('says so when the transcript is not on this computer', () => {
   expect(format([])).toContain('No runs yet');
 });
 
+test('shows what each run caught, with totals over several', () => {
+  const root = setup(
+    {},
+    run({
+      caught: [
+        { stage: 'gate', failures: ['test failed (npm test):\nlong output'] },
+        { stage: 'test', failures: ['\u001b[2Jwipes the screen', 'x'.repeat(200)] },
+      ],
+      notes: { test: ['', 'untidy name'], evaluate: ['no docs'] },
+      baseline: ['lint'],
+    }),
+    run({ id: 'two', created: 6000, caught: [{ stage: 'gate', failures: ['lint failed'] }] }),
+  );
+  const text = format(collect(root));
+  expect(text).toContain('  gate: test failed (npm test):\n  test: [2Jwipes the screen; ' + 'x'.repeat(97) + '...\n');
+  expect(text).toContain('  minor: untidy name\n  minor: no docs\n  still failing from the start: lint');
+  expect(text).toContain('Caught in all 2 runs: gate 2, test 1');
+  expect(text).not.toContain('long output');
+  expect(text).not.toContain('\u001b');
+  expect(format(collect(root, 1))).not.toContain('Caught in all');
+  expect(collect(root)[0]).toMatchObject({ notes: ['untidy name', 'no docs'], baseline: ['lint'] });
+});
+
+test('adds nothing for runs without history, or with fields of the wrong shape', () => {
+  const broken = { caught: [null, 7, { stage: 'other' }], notes: { test: 'x' }, baseline: 'lint' } as unknown as Partial<Run>;
+  const root = setup({}, run({}), run({ id: 'two', ...broken }), run({ id: 'three', caught: {} as never, notes: null as never }));
+  const text = format(collect(root));
+  expect(text).not.toMatch(/gate|minor|failing|Caught/);
+});
+
 test('stamps the end of a run once', () => {
   const root = setup({}, run({ ended: undefined, status: 'active' }));
   const open = run({ ended: undefined, status: 'active' });

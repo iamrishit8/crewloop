@@ -15,8 +15,8 @@
 | 4 | Project memory | Done |
 | 5 | Token measurement | Done |
 | 6 | Safe update and uninstall | Done |
-| 7 | Reliable runs on real projects | Next |
-| 8 | Stronger enforcement | |
+| 7 | Reliable runs on real projects | Done |
+| 8 | Stronger enforcement | Next |
 | 9 | Lower cost | |
 | 10 | Autonomous mode | |
 | 11 | Claude Code plugin | |
@@ -181,7 +181,7 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 - [x] Failure severity: only serious failures use a retry; minor ones go in the final report
 - [x] Custom checks: run any named command in the config, such as `build` or end-to-end tests
 - [x] Compare against the commit the run started from, so work committed during a run stays in the diff
-- [ ] Run history: record what each stage caught, and show it in `stats`
+- [x] Run history: record what each stage caught, and show it in `stats`
 
 **Exit:** automated tests show that a project with an already failing test can finish a run, a minor failure uses no retry, a custom check can fail the gate, and work committed mid-run is still reviewed.
 

@@ -1,5 +1,5 @@
 /** What counts as passing, and what has to happen next. */
-import type { Run, Settings, Stage } from './state.js';
+import type { Caught, Run, Settings, Stage } from './state.js';
 
 export const REQUIRED: Record<Run['tier'], Stage[]> = {
   trivial: ['gate'],
@@ -46,12 +46,13 @@ export function nextStep(run: Run, settings: Settings, tree: string): string {
 }
 
 /** Records one failed attempt. Repeat checks before a fix don't use up retries. */
-export function fail(run: Run, settings: Settings, failures: string[]): void {
+export function fail(run: Run, settings: Settings, stage: Caught['stage'], failures: string[]): void {
   run.failures = failures;
   delete run.passed.gate;
   delete run.passed.test;
   delete run.passed.evaluate;
   if (run.awaitingFix) return;
+  (run.caught ??= []).push({ stage, failures });
   // Trivial runs have no worker to wait for, so each failed check counts.
   run.awaitingFix = run.tier !== 'trivial';
   if (run.retries >= settings.maxRetries) run.status = 'escalated';
@@ -84,8 +85,9 @@ export function judge(agent: string, report: string, settings: Settings): Verdic
     // Anything not marked minor is serious, and only serious failures use a retry.
     const minor = (failure: unknown) => (failure as { severity?: unknown } | null)?.severity === 'minor';
     const serious = failures.filter((failure) => !minor(failure));
-    const notes = texts(failures.filter(minor));
-    if (serious.length === 0 && (verdict === 'pass' || notes.length)) {
+    const minors = failures.filter(minor);
+    const notes = said(minors);
+    if (serious.length === 0 && (verdict === 'pass' || minors.length)) {
       return { kind: 'pass', testsAdded: Array.isArray(added) && added.length > 0, notes };
     }
     return { kind: 'fail', failures: texts(serious.length ? serious : ['the tester reported a failure']), notes };
@@ -99,7 +101,7 @@ export function judge(agent: string, report: string, settings: Settings): Verdic
   const total = Object.values(WEIGHTS).reduce((sum, weight, i) => sum + weight * (ratings[i] as number), 0);
   const score = Math.round(total * 10) / 10;
   if (score >= settings.passScore && unmet.length === 0 && critical.length === 0) {
-    return { kind: 'pass', score, notes: texts(Array.isArray(fixes) ? fixes : []) };
+    return { kind: 'pass', score, notes: said(Array.isArray(fixes) ? fixes : []) };
   }
 
   const failures = [
@@ -124,6 +126,9 @@ function json(report: string): Record<string, unknown> | undefined {
   }
   return undefined;
 }
+
+/** Notes with no text would list as empty bullets. */
+const said = (items: unknown[]) => texts(items).filter((text) => text.trim());
 
 function texts(items: unknown[]): string[] {
   return items.slice(0, 8).map((item) => {

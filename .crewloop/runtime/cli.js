@@ -84,7 +84,7 @@ function gate(run) {
         }
         if (failure) {
             console.log(failure);
-            fail(fresh, settings, [failure]);
+            fail(fresh, settings, 'gate', [failure]);
             return;
         }
         if (passed.length)

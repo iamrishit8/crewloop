@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Run history: `stats` shows what the gate, tester and evaluator caught in each run, the minor issues and checks still failing from the start, with totals over several runs. `--json` includes them.
 - Failure severity: only serious failures use a retry. Minor ones, and a passing evaluator's suggested fixes, are listed by `finish`.
 - `start` names checks that could not run to completion.
 - Baseline check: checks run when a run starts, and those already failing don't fail the gate until they have passed once. New breakage inside them isn't caught.

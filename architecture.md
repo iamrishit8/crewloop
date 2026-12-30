@@ -1,6 +1,6 @@
 # Architecture
 
-The installer, its update, check and removal commands, the enforced loop, project memory and token statistics all exist.
+The installer, its update, check and removal commands, the enforced loop, project memory, run history and token statistics all exist.
 
 ## Overview
 
@@ -25,7 +25,7 @@ npx crewloop init
 | Update | `src/update.ts` | Reapply the saved config |
 | Config command | `src/configure.ts` | Change settings, then regenerate |
 | Doctor | `src/doctor.ts` | Report faults without writing |
-| Stats | `src/stats.ts` | Total tokens per run from Claude Code's transcripts |
+| Stats | `src/stats.ts` | Show what each run caught, from run state, and total its tokens from Claude Code's transcripts |
 | Uninstall | `src/uninstall.ts` | Remove what was added, after confirming |
 | Detector | `src/detect.ts` | Find the stack and its check commands |
 | Config | `src/config.ts` | Defaults, model profiles, validation |

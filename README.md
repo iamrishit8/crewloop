@@ -81,7 +81,7 @@ Routing cost 43% less than running every agent on Opus. A plain session is still
 | `npx crewloop doctor` | Report a broken or outdated setup, without changing anything |
 | `npx crewloop config` | Change settings by answering the questions again |
 | `npx crewloop config <key> <value>` | Set one value, such as `workers 2` or `models.worker.model opus` |
-| `npx crewloop stats` | Tokens per run, by agent and model. `--last 10`, `--all` or `--json` |
+| `npx crewloop stats` | What each run caught, and tokens per run by agent and model. `--last 10`, `--all` or `--json` |
 | `npx crewloop uninstall` | Remove what Crewloop added. It asks first; `--yes` skips, `--dry-run` previews, `--force` also removes edited files after a backup |
 | `/crewloop <task>` | Run a task in Claude Code |
 

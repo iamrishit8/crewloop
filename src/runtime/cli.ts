@@ -86,7 +86,7 @@ function gate(run: Run): Run {
     }
     if (failure) {
       console.log(failure);
-      fail(fresh, settings, [failure]);
+      fail(fresh, settings, 'gate', [failure]);
       return;
     }
     if (passed.length) console.log(`Gate passed: ${passed.join(', ')}.`);

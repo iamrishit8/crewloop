@@ -23,6 +23,8 @@ Running `init` again uses the saved config as its defaults. Files you edited are
 
 `stats` finds each run's chat transcript and its agents' transcripts by session ID, and counts the model calls made between the run's start and end. It shows tokens only, not prices. Work done before `start` is not counted. Claude Code deletes old transcripts, and runs made on another computer have none.
 
+Each time a failure is counted against a run, the run records it with the stage that found it (`gate`, `test` or `evaluate`), including the failure that escalates it and a gate failure found by `finish`. Repeating a check before a fix records nothing. `stats` shows these with or without a transcript, one line per catch, then the minor issues and any checks still failing from the start, and totals the catches per stage when it shows several runs. Runs saved before this have no history.
+
 ## Running a task
 
 ```mermaid

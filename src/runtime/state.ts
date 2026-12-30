@@ -9,6 +9,11 @@ export type Tier = 'trivial' | 'small' | 'full';
 export type Stage = 'build' | 'gate' | 'test' | 'evaluate';
 export type Status = 'active' | 'paused' | 'done' | 'escalated' | 'cancelled';
 
+export interface Caught {
+  stage: Exclude<Stage, 'build'>;
+  failures: string[];
+}
+
 export interface Run {
   id: string;
   tier: Tier;
@@ -26,6 +31,8 @@ export interface Run {
   passed: Partial<Record<Stage, string>>;
   /** What the last failure was, to send back to a worker. */
   failures: string[];
+  /** Every failure counted against the run, by the stage that found it. Unset in runs saved by 0.2.0. */
+  caught?: Caught[];
   /** Set once a failure is counted, until a worker builds again. */
   awaitingFix: boolean;
   score?: number;

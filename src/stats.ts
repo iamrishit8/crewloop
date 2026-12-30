@@ -1,11 +1,11 @@
 /**
- * `crewloop stats`: tokens by run, agent and model, read from Claude Code's transcripts.
- * Their format is internal to Claude Code, so anything unexpected is skipped, not trusted.
+ * `crewloop stats`: what each run caught, and tokens by run, agent and model, read from Claude Code's
+ * transcripts. Their format is internal to Claude Code, so anything unexpected is skipped, not trusted.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { allRuns, type Run } from './runtime/state.js';
+import { allRuns, type Caught, type Run } from './runtime/state.js';
 
 export interface StatsOptions {
   last?: string;
@@ -32,6 +32,11 @@ export interface RunStats {
   status: string;
   retries: number;
   score?: number;
+  caught: Caught[];
+  /** Minor issues left unfixed. */
+  notes: string[];
+  /** Checks that failed when the run started and haven't passed since. */
+  baseline: string[];
   /** Empty when this computer has no transcript for the run. */
   rows: Row[];
 }
@@ -63,8 +68,28 @@ export function collect(root: string, count = Infinity): RunStats[] {
       const end = run.ended ?? nextStart(every, run);
       const inside = calls.filter((call) => call.time >= run.created && call.time <= end);
       const { id, tier, status, retries, score } = run;
-      return { id, tier, status, retries, score, rows: group(inside) };
+      return { id, tier, status, retries, score, ...history(run), rows: group(inside) };
     });
+}
+
+const STAGES = ['gate', 'test', 'evaluate'] as const;
+
+/** State files are data from the project folder, so no field is trusted to have its shape. */
+function history({ caught, notes, baseline }: Run): Pick<RunStats, 'caught' | 'notes' | 'baseline'> {
+  const array = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  // Control characters could drive the terminal.
+  const strings = (value: unknown) =>
+    array(value)
+      .flatMap((item) => (typeof item === 'string' ? [item.replace(/[^\P{Cc}\n\t]/gu, '')] : []))
+      .filter((item) => item.trim());
+  return {
+    caught: array(caught).flatMap((item) => {
+      const { stage, failures } = (item ?? {}) as Partial<Caught>;
+      return stage && STAGES.includes(stage) ? [{ stage, failures: strings(failures) }] : [];
+    }),
+    notes: [...strings(notes?.test), ...strings(notes?.evaluate)],
+    baseline: strings(baseline),
+  };
 }
 
 /** Runs recorded before `ended` existed last until the next one starts in that chat. */
@@ -167,6 +192,19 @@ function parse(text: string): Record<string, unknown> | undefined {
   }
 }
 
+const firstLine = (text: string) => {
+  const line = text.trim().split('\n')[0]!;
+  return line.length > 100 ? `${line.slice(0, 97)}...` : line;
+};
+
+function findings({ caught, notes, baseline }: RunStats): string[] {
+  return [
+    ...caught.map((c) => `  ${c.stage}: ${c.failures.map(firstLine).join('; ')}`),
+    ...notes.map((note) => `  minor: ${firstLine(note)}`),
+    ...(baseline.length ? [`  still failing from the start: ${baseline.map(firstLine).join(', ')}`] : []),
+  ];
+}
+
 const HEADINGS = ['agent', 'model', 'calls', 'input', 'cache write', 'cache read', 'output'];
 
 export function format(runs: RunStats[]): string {
@@ -189,9 +227,15 @@ export function format(runs: RunStats[]): string {
   const sections = runs.map((run) => {
     const score = run.score === undefined ? '' : `, score ${run.score}`;
     const title = `${run.id}  ${run.tier}, ${run.status}, retries ${run.retries}${score}`;
-    return `${title}\n${run.rows.length ? table(run.rows) : '  No transcript for this run on this computer.'}`;
+    const tokens = run.rows.length ? table(run.rows) : '  No transcript for this run on this computer.';
+    return [title.replace(/\p{Cc}/gu, ''), tokens, ...findings(run)].join('\n');
   });
   const all = group(runs.flatMap((run) => run.rows));
   if (runs.length > 1 && all.length) sections.push(`All ${runs.length} runs shown\n${table(all)}`);
+  const catches = runs.flatMap((run) => run.caught);
+  const totals = STAGES.map((stage) => [stage, catches.filter((c) => c.stage === stage).length] as const)
+    .filter(([, n]) => n)
+    .map(([stage, n]) => `${stage} ${n}`);
+  if (runs.length > 1 && totals.length) sections.push(`Caught in all ${runs.length} runs: ${totals.join(', ')}`);
   return sections.join('\n\n');
 }

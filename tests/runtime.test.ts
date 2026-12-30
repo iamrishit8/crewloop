@@ -540,3 +540,32 @@ test('start names checks it could not finish, and a removed check is not called 
   expect(t.cli('gate')).toContain('Gate passed: test.');
   expect(t.diff()).not.toContain('Still failing');
 });
+
+test('records what each stage caught, once per counted failure', () => {
+  const t = setup();
+  t.cli('start', 'full', 'demo');
+  t.work('export const value = "BUG";\n');
+  t.cli('gate');
+  t.cli('gate');
+  t.work();
+  t.cli('gate');
+  t.agent('tester', { verdict: 'fail', failures: ['breaks on empty input'] });
+  t.work();
+  t.cli('gate');
+  t.agent('tester', { verdict: 'fail', failures: [{ severity: 'minor' }] });
+  t.agent('evaluator', { ...ratings(90), unmet: [2] });
+  expect(t.state().caught).toEqual([
+    { stage: 'gate', failures: [expect.stringContaining('test failed')] },
+    { stage: 'test', failures: ['breaks on empty input'] },
+    { stage: 'evaluate', failures: ['criterion 2 is not met'] },
+  ]);
+  expect(t.state().notes.test).toEqual([]);
+});
+
+test('records a gate failure found by finish', () => {
+  const t = setup();
+  t.cli('start', 'trivial', 'demo');
+  writeFileSync(join(t.root, 'code.js'), 'export const value = "BUG";\n');
+  t.cli('finish');
+  expect(t.state().caught).toEqual([{ stage: 'gate', failures: [expect.stringContaining('test failed')] }]);
+});
