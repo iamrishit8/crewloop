@@ -303,3 +303,17 @@ test('an install with the earlier hook matcher is upgraded to one set of hooks',
   expect(run(root, 'uninstall', '--yes').status).toBe(0);
   expect(JSON.parse(read(root, '.claude/settings.json'))).toEqual(SETTINGS);
 });
+
+test('update adds the next-step hooks to an earlier install, keeping the user\'s own', () => {
+  const mine = { hooks: [{ type: 'command', command: 'mine' }] };
+  const root = installed({ '.claude/settings.json': JSON.stringify({ hooks: { UserPromptSubmit: [mine], PostToolUse: [mine] } }) });
+  const current = JSON.parse(read(root, '.claude/settings.json'));
+  expect(current.hooks.UserPromptSubmit).toHaveLength(2);
+  expect(current.hooks.PostToolUse).toMatchObject([mine, { matcher: 'Agent' }]);
+
+  write(root, '.claude/settings.json', JSON.stringify({ hooks: { UserPromptSubmit: [mine], PostToolUse: [mine] } }));
+  expect(run(root, 'update').status).toBe(0);
+  expect(JSON.parse(read(root, '.claude/settings.json'))).toEqual(current);
+  expect(run(root, 'uninstall', '--yes').status).toBe(0);
+  expect(JSON.parse(read(root, '.claude/settings.json')).hooks).toEqual({ UserPromptSubmit: [mine], PostToolUse: [mine] });
+});

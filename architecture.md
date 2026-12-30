@@ -44,7 +44,7 @@ npx crewloop init
 | Evaluator | Rate the work; has no edit tools. The only agent in a solo run | Yes |
 | Scout (optional) | Locate relevant files | Yes |
 | `runtime/cli.js` | Start, gate, finish, pause and cancel runs | No |
-| `runtime/hook.js` | Order stages, keep agents to their files, read reports, block early stops | No |
+| `runtime/hook.js` | Order stages, keep agents to their files, read reports, hand over the next step, block early stops | No |
 | `runtime/rules.js` | Scoring, retries and the next step | No |
 | `runtime/checks.js` | Baseline and gate (built-in and custom checks), diff, tree fingerprint and file snapshots | No |
 | `runtime/proof.js` | Check that a fix's changed tests fail on the starting code, in a temporary copy | No |

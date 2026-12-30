@@ -29,6 +29,8 @@ function update(run: Run, change: (fresh: Run) => void): Run {
     const fresh = allRuns(root).find((r) => r.id === run.id) ?? run;
     change(fresh);
     fresh.stalls = 0;
+    // Every command using this prints the next step itself.
+    delete fresh.handoff;
     save(root, fresh);
     return fresh;
   });
@@ -103,6 +105,8 @@ function gate(run: Run, budget?: number): Run {
   const made = untouched ? Object.keys(differing(root, run.base, untouched)) : [];
   const after = fingerprint(root, run.base);
   return update(run, (fresh) => {
+    // Workers are done by now, so an interrupted one can't hold back later steps.
+    delete fresh.working;
     if (made.length) fresh.exempt = [...new Set([...(fresh.exempt ?? []), ...made])];
     // Once a check passes, breaking it again is this run's doing.
     fresh.baseline = fresh.baseline?.filter((name) => !passed.includes(name));
@@ -226,7 +230,16 @@ const commands: Record<string, () => void> = {
   status: () => {
     const last = currentRun(root, session);
     if (last && !isOpen(last)) console.log(summary(last));
-    const run = open();
+    let run = open();
+    // Printed here, so the hooks needn't repeat it. Unlike other commands, this is not progress.
+    if (run.handoff) {
+      run = locked(root, () => {
+        const fresh = allRuns(root).find((r) => r.id === run.id) ?? run;
+        delete fresh.handoff;
+        save(root, fresh);
+        return fresh;
+      });
+    }
     console.log(summary(run));
     next(run);
   },

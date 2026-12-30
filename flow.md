@@ -97,6 +97,14 @@ It cannot tell why a test failed, so a missing import of new code counts as proo
 
 A short file written before any code. It contains the goal, testable acceptance criteria, file ownership for each worker, and the project rules that matter. Every agent works from it.
 
+## Handing over the next step
+
+An accepted report from a worker, tester or evaluator (pass, fail or blocked) marks the run. The next `UserPromptSubmit`, or `PostToolUse` of the `Agent` tool, in the run's own session adds the next step, including the failures to send back, and clears the mark. Nothing is added while a worker of the run is still running. After a blocked report it says so first, rather than only telling the session to start a worker. A report that uses up the last retry hands over the escalation.
+
+Starting an agent, or running a command that prints the next step, also clears the mark. A gate forgets running agents, so an interrupted worker holds back the step only until then.
+
+This relies on the Claude Code docs: `UserPromptSubmit` also fires when a background agent reports back, and a background launch still triggers `PostToolUse`. It is not verified in a real session, so the skill runs `status` when no step arrives.
+
 ## What is enforced
 
 | Attempt | What happens |

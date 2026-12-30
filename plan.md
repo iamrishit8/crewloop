@@ -199,7 +199,7 @@ Added later: in real sessions agents edit through `Bash`, which the edit hook ne
 ## Phase 9: Lower cost
 
 - [x] Solo tier: the main session writes the code, then the gate and one independent reviewer check it
-- [ ] Fewer orchestration turns: scripts hand over the next step, so `status` isn't needed after every agent
+- [x] Fewer orchestration turns: scripts hand over the next step, so `status` isn't needed after every agent
 - [ ] Token budget per run: pause and ask the user when it is exceeded. First decide how to count tokens, since decision 030 keeps transcripts out of the installed workflow
 
 **Exit:** all three work in automated tests, and installed prompts stay within their size limit. Savings are measured in Phase 12, and none are claimed before then.

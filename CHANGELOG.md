@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fewer orchestration turns: hooks hand the session the next step when its agents report, so `status` is only a fallback. Tested with simulated hook events, not yet verified in a real Claude Code session. Run `update` to get the new hooks.
+- A tester that changes source files now keeps its own serious failures too, and the file list names at most 10.
 - File ownership now checks what changed, so shell edits are caught: a gate fails on files outside every part, and a tester that changes source is sent back (Git projects). It cannot catch a worker editing another worker's part, a change reverted before the check, or git-ignored files. Run `update` to get it.
 - Fixed: a solo run could repeat a failing proof without ever escalating, an ignored second review overwrote the notes, a checkbox `Part` line was skipped, and an over-long path in a `Part` line crashed.
 - Solo tier: your own session writes the code, then the gate and one independent reviewer check it. No workers or tester. Run `update` to get it.

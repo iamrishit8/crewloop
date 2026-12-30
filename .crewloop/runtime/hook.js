@@ -1,7 +1,8 @@
 /* eslint-disable */
 /**
  * Claude Code hooks. They keep the stages in order, keep agents to their files, record agent
- * reports and stop a run from ending early. Any internal error lets Claude continue: never trap the user.
+ * reports, hand over the next step and stop a run from ending early. Any internal error lets
+ * Claude continue: never trap the user.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,6 +13,8 @@ import { fail, failedReview, holds, judge, missing, nextStep } from './rules.js'
 import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, runsDir, save } from './state.js';
 const MAX_REJECTED = 2;
 const MAX_STALLS = 3;
+const REPORTERS = ['crewloop-worker', 'crewloop-tester', 'crewloop-evaluator'];
+const NAMED_FILES = 10;
 const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
 const reply = (value) => void process.stdout.write(JSON.stringify(value));
 const deny = (reason) => reply({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
@@ -98,16 +101,21 @@ function beforeTool(root, event, run) {
     if (run.awaitingFix || !holds(run, needs, tree) || (solo && failedReview(run, tree)))
         deny(`Too early for ${agent}. ${step()}`);
 }
-/** Remembers what a tester started with, and gives a starting agent the lessons that match its task. */
+/** Records who is running and what a tester started with, and gives the agent the lessons that match its task. */
 function agentStarting(root, event, run) {
-    if (event.agent_type === 'crewloop-tester') {
-        const found = snapshot(root, run.base);
-        if (found) {
-            change(root, run.id, (fresh) => {
-                sweepTests(root, fresh);
-                (fresh.testing ??= {})[event.agent_id ?? event.agent_type] = { files: found };
-            });
-        }
+    const agent = event.agent_type ?? '';
+    const id = event.agent_id ?? agent;
+    const found = agent === 'crewloop-tester' ? snapshot(root, run.base) : undefined;
+    if (REPORTERS.includes(agent)) {
+        change(root, run.id, (fresh) => {
+            (fresh.working ??= {})[id] = agent;
+            // Whoever started it has moved on from the last step.
+            delete fresh.handoff;
+            if (!found)
+                return;
+            sweepTests(root, fresh);
+            (fresh.testing ??= {})[id] = { files: found };
+        });
     }
     const contract = join(runDir(root, run.id), 'contract.md');
     if (!existsSync(contract))
@@ -124,7 +132,7 @@ function agentStarting(root, event, run) {
 }
 function agentStopped(root, event, run) {
     const agent = event.agent_type ?? '';
-    if (!['crewloop-worker', 'crewloop-tester', 'crewloop-evaluator'].includes(agent))
+    if (!REPORTERS.includes(agent))
         return;
     const id = event.agent_id ?? agent;
     const file = handback(root, id);
@@ -137,8 +145,13 @@ function agentStopped(root, event, run) {
     const touched = before ? differing(root, run.base, before) : {};
     const source = Object.keys(touched).filter((path) => !isTest(path) && !run.exempt?.includes(path));
     if (source.length) {
-        const failure = `tester changed source files: ${source.join(', ')}; revert them`;
-        verdict = { kind: 'fail', failures: [failure], notes: verdict.kind === 'pass' || verdict.kind === 'fail' ? verdict.notes : [] };
+        const more = source.length > NAMED_FILES ? ` and ${source.length - NAMED_FILES} more` : '';
+        const failure = `tester changed source files: ${source.slice(0, NAMED_FILES).join(', ')}${more}; revert them`;
+        verdict = {
+            kind: 'fail',
+            failures: [failure, ...(verdict.kind === 'fail' ? verdict.failures : [])],
+            notes: verdict.kind === 'pass' || verdict.kind === 'fail' ? verdict.notes : [],
+        };
     }
     const tree = fingerprint(root, run.base);
     change(root, run.id, (fresh) => {
@@ -155,10 +168,14 @@ function agentStopped(root, event, run) {
                     reason: `Crewloop can't accept your report: ${verdict.problem}. Send the complete report again in the required format.`,
                 });
             }
-            else
+            else {
                 delete fresh.testing?.[id];
+                delete fresh.working?.[id];
+            }
             return;
         }
+        delete fresh.working?.[id];
+        (fresh.handoff ??= {}).blocked ||= verdict.kind === 'blocked' || undefined;
         delete fresh.rejected[id];
         delete fresh.testing?.[id];
         fresh.stalls = 0;
@@ -192,6 +209,28 @@ function agentStopped(root, event, run) {
             fresh.passed.evaluate = tree;
         }
     });
+}
+/** Tells the orchestrator the next step, once, after its agents have reported. */
+function handOver(root, event, run) {
+    // A run that has just escalated is closed, but the orchestrator still has to hear it.
+    const due = (r) => r.handoff && (isOpen(r) || r.status === 'escalated') && !Object.values(r.working ?? {}).includes('crewloop-worker');
+    // An event inside a subagent isn't the orchestrator's.
+    if (event.agent_id || run.session !== event.session_id || !due(run))
+        return;
+    const settings = loadSettings(root);
+    const tree = fingerprint(root, run.base);
+    let step;
+    change(root, run.id, (fresh) => {
+        if (!due(fresh))
+            return;
+        const blocked = fresh.handoff.blocked
+            ? "A worker reported it was blocked. Don't start it again unchanged: fix what its report names, or pause and ask the user.\n"
+            : '';
+        step = `Crewloop run ${fresh.id}:\n${blocked}${nextStep(fresh, settings, tree)}`;
+        delete fresh.handoff;
+    });
+    if (step)
+        reply({ hookSpecificOutput: { hookEventName: event.hook_event_name, additionalContext: step } });
 }
 function sessionStopping(root, event, run) {
     if (run.status !== 'active' || run.session !== event.session_id)
@@ -227,6 +266,10 @@ try {
         const run = currentRun(root, event.session_id);
         if (event.hook_event_name === 'PreToolUse')
             beforeTool(root, event, run);
+        else if (event.hook_event_name === 'UserPromptSubmit' || event.hook_event_name === 'PostToolUse') {
+            if (run)
+                handOver(root, event, run);
+        }
         else if (run && isOpen(run)) {
             if (event.hook_event_name === 'SubagentStart')
                 agentStarting(root, event, run);

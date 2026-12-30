@@ -905,3 +905,128 @@ test("the next tester's start accepts the tests an interrupted one left", () => 
   t.agent('tester', passing, 'second');
   expect(t.state().snapshot['tests/a.test.js']).toBeDefined();
 });
+
+const begin = (t: ReturnType<typeof setup>, id: string, name = 'crewloop-worker') =>
+  t.hook({ hook_event_name: 'SubagentStart', agent_type: name, agent_id: id });
+const prompt = (t: ReturnType<typeof setup>, extra: object = {}) =>
+  t.hook({ hook_event_name: 'UserPromptSubmit', ...extra })?.hookSpecificOutput.additionalContext as string | undefined;
+const afterAgent = (t: ReturnType<typeof setup>, extra: object = {}) =>
+  t.hook({ hook_event_name: 'PostToolUse', tool_name: 'Agent', ...extra })?.hookSpecificOutput as
+    | { hookEventName: string; additionalContext: string }
+    | undefined;
+
+test('hands the next step over once, with the failures to send back', () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  t.work('export const value = 2;\n');
+  expect(afterAgent(t)).toMatchObject({ hookEventName: 'PostToolUse', additionalContext: expect.stringContaining('cli.js gate') });
+  expect(prompt(t)).toBeUndefined();
+
+  t.cli('gate');
+  t.agent('tester', { verdict: 'fail', failures: ['rounding is wrong'] });
+  const step = prompt(t);
+  expect(step).toContain('Resume the same worker');
+  expect(step).toContain('- rounding is wrong');
+  expect(afterAgent(t)).toBeUndefined();
+});
+
+test('hands over the escalation when a report uses the last retry', () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  for (let i = 0; i < 4; i++) {
+    t.work('export const value = 2;\n');
+    t.cli('gate');
+    t.agent('tester', { verdict: 'fail', failures: [`still wrong ${i}`] });
+  }
+  expect(t.state().status).toBe('escalated');
+  expect(prompt(t)).toContain('Out of retries');
+  expect(prompt(t)).toBeUndefined();
+});
+
+test('the next-step hooks stay silent and change nothing when there is nothing to hand over', () => {
+  const t = setup();
+  const silent = (extra: object = {}) => {
+    expect(prompt(t, extra)).toBeUndefined();
+    expect(afterAgent(t, extra)).toBeUndefined();
+  };
+  silent();
+  t.cli('start', 'small', 'demo');
+  const before = t.state();
+  silent();
+  expect(t.state()).toEqual(before);
+
+  t.work('export const value = 2;\n');
+  const pending = t.state();
+  silent({ session_id: 'another chat' });
+  silent({ agent_id: 'inside an agent' });
+  const config = join(t.root, '.crewloop/config.json');
+  const saved = readFileSync(config, 'utf8');
+  rmSync(config);
+  silent();
+  expect(t.state()).toEqual(pending);
+  writeFileSync(config, saved);
+  t.cli('cancel');
+  silent();
+});
+
+test('a command that prints the next step leaves nothing to hand over', () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  t.work('export const value = 2;\n');
+  t.cli('status');
+  expect(prompt(t)).toBeUndefined();
+});
+
+test('waits for every running worker', () => {
+  const t = setup();
+  t.cli('start', 'full', 'demo');
+  begin(t, 'a');
+  begin(t, 'b');
+  t.agent('worker', 'STATUS: done', 'a');
+  expect(prompt(t)).toBeUndefined();
+  expect(t.agent('worker', 'unreadable', 'b').decision).toBe('block');
+  expect(afterAgent(t)).toBeUndefined();
+  t.agent('worker', 'STATUS: done', 'b');
+  expect(prompt(t)).toContain('cli.js gate');
+});
+
+test('a worker whose report is finally rejected, or who was interrupted, is not waited for forever', () => {
+  const t = setup();
+  t.cli('start', 'full', 'demo');
+  begin(t, 'a');
+  begin(t, 'b');
+  t.agent('worker', 'STATUS: done', 'a');
+  for (let i = 0; i < 3; i++) t.agent('worker', 'unreadable', 'b');
+  expect(prompt(t)).toContain('cli.js gate');
+
+  begin(t, 'interrupted');
+  t.cli('gate');
+  t.agent('tester', passing);
+  expect(prompt(t)).toContain('crewloop-evaluator');
+});
+
+test('says a worker was blocked, even if another finished after it', () => {
+  const t = setup();
+  t.cli('start', 'full', 'demo');
+  t.agent('worker', 'STATUS: blocked', 'a');
+  expect(prompt(t)).toMatch(/reported it was blocked.*[\s\S]*Start crewloop-worker/);
+
+  begin(t, 'a');
+  begin(t, 'b');
+  t.agent('worker', 'STATUS: blocked', 'a');
+  t.agent('worker', 'STATUS: done', 'b');
+  expect(prompt(t)).toContain('reported it was blocked');
+});
+
+test("a tester that changed source keeps its own serious failures, naming at most 10 files", () => {
+  const t = checked();
+  t.work('export const value = 2;\n');
+  t.cli('gate');
+  t.tester();
+  for (let i = 10; i < 22; i++) t.write(`src/f${i}.js`);
+  t.agent('tester', { verdict: 'fail', failures: ['rounding is wrong', { problem: 'typo', severity: 'minor' }] });
+  const [changed, ...own] = t.state().failures;
+  expect(changed).toContain('src/f19.js and 2 more; revert them');
+  expect(changed).not.toContain('src/f20.js');
+  expect(own).toEqual(['rounding is wrong']);
+});

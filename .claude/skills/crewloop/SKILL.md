@@ -45,7 +45,7 @@ Small and full:
 
 All tiers:
 
-- After each agent, run `status` to get the next step. On a failure it lists what to send back.
+- The next step arrives after your agents report, with any failures to send back. Run `status` only if it didn't.
 - Last, check each criterion against the diff yourself and run `finish`. Only `finish` completes a run.
 
 To ask the user something, run `pause` first, then `resume`. If they say to stop, run `cancel`. Don't commit unless asked, and never stage, stash or reset.

@@ -40,6 +40,10 @@ export interface Run {
   exempt?: string[];
   /** What was changed when each tester started, by agent ID. Swept once a gate or later tester took its tests. */
   testing?: Record<string, { files: Snapshot; swept?: boolean }>;
+  /** Agents that have started and not yet reported, by ID, as their type. */
+  working?: Record<string, string>;
+  /** Set by an accepted report until the orchestrator has been told the next step. */
+  handoff?: { blocked?: boolean };
   /** Passed stages, each with the working-tree fingerprint it passed on. */
   passed: Partial<Record<Stage, string>>;
   /** What the last failure was, to send back to a worker. */
