@@ -1,4 +1,6 @@
 /* eslint-disable */
+/** What counts as passing, and what has to happen next. */
+import { agentName, CLI } from './host.js';
 export const REQUIRED = {
     trivial: ['gate'],
     small: ['build', 'gate', 'test'],
@@ -8,7 +10,6 @@ export const REQUIRED = {
 /** A stage counts only if the code hasn't changed since. An empty fingerprint means no Git. */
 export const holds = (run, stage, tree) => run.passed[stage] !== undefined && (stage === 'build' || !tree || run.passed[stage] === tree);
 export const missing = (run, tree) => REQUIRED[run.tier].filter((stage) => !holds(run, stage, tree));
-const CLI = 'node .crewloop/runtime/cli.js';
 export function nextStep(run, settings, tree) {
     if (run.status === 'done')
         return 'The run is complete.';
@@ -30,22 +31,22 @@ export function nextStep(run, settings, tree) {
     if (run.awaitingFix) {
         const { model, effort } = settings.models.finalRetry;
         const who = run.retries >= settings.maxRetries
-            ? `Last retry: start a new crewloop-worker with model "${model}" and effort "${effort}"`
+            ? `Last retry: start a new ${agentName('worker')} with model "${model}" and effort "${effort}"`
             : 'Resume the same worker with SendMessage';
         return `${who}. Send it only these failures:\n${list(run.failures)}`;
     }
     switch (missing(run, tree)[0]) {
         case 'build':
-            return 'Start crewloop-worker with the contract path and its part number.';
+            return `Start ${agentName('worker')} with the contract path and its part number.`;
         case 'gate':
             return `Run: ${CLI} gate`;
         case 'test':
-            return 'Start crewloop-tester with the contract.md and changes.diff paths.';
+            return `Start ${agentName('tester')} with the contract.md and changes.diff paths.`;
         case 'evaluate':
             if (failedReview(run, tree)) {
                 return `The review already failed this code. Change it to fix these, then run: ${CLI} gate\n${list(run.failedOn.evaluate.failures)}`;
             }
-            return 'Start crewloop-evaluator with the contract.md and changes.diff paths.';
+            return `Start ${agentName('evaluator')} with the contract.md and changes.diff paths.`;
         default:
             return `Check each acceptance criterion yourself, then run: ${CLI} finish`;
     }

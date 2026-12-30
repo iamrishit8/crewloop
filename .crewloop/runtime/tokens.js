@@ -6,6 +6,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { bare } from './host.js';
 import { allRuns, locked, save } from './state.js';
 export const MAIN = 'orchestrator';
 /** The model calls of a run up to `end`, in its chat and any it was resumed from. */
@@ -71,7 +72,7 @@ function readSession(session) {
     const agents = join(folder, session, 'subagents');
     for (const file of list(agents).filter((name) => name.endsWith('.jsonl'))) {
         const meta = parse(read(join(agents, file.replace(/\.jsonl$/, '.meta.json'))));
-        const type = typeof meta?.agentType === 'string' ? meta.agentType : 'other agent';
+        const type = typeof meta?.agentType === 'string' ? bare(meta.agentType) : 'other agent';
         calls.push(...readTranscript(join(agents, file), type));
     }
     return calls;

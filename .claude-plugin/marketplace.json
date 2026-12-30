@@ -1,0 +1,14 @@
+{
+  "name": "crewloop",
+  "description": "Build, test and score code changes with a small agent crew.",
+  "owner": {
+    "name": "Rishit Thakur"
+  },
+  "plugins": [
+    {
+      "name": "crewloop",
+      "source": "./plugin",
+      "description": "Build, test and score code changes with a small agent crew."
+    }
+  ]
+}

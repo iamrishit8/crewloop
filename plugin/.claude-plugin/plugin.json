@@ -1,0 +1,10 @@
+{
+  "name": "crewloop",
+  "version": "0.2.0",
+  "description": "Build, test and score code changes with a small agent crew.",
+  "author": {
+    "name": "Rishit Thakur"
+  },
+  "repository": "https://github.com/iamrishit8/crewloop",
+  "license": "MIT"
+}

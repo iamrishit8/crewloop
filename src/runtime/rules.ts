@@ -1,4 +1,5 @@
 /** What counts as passing, and what has to happen next. */
+import { agentName, CLI } from './host.js';
 import type { Caught, Run, Settings, Stage } from './state.js';
 
 export const REQUIRED: Record<Run['tier'], Stage[]> = {
@@ -14,8 +15,6 @@ export const holds = (run: Run, stage: Stage, tree: string) =>
 
 export const missing = (run: Run, tree: string) =>
   REQUIRED[run.tier].filter((stage) => !holds(run, stage, tree));
-
-const CLI = 'node .crewloop/runtime/cli.js';
 
 export function nextStep(run: Run, settings: Settings, tree: string): string {
   if (run.status === 'done') return 'The run is complete.';
@@ -35,22 +34,22 @@ export function nextStep(run: Run, settings: Settings, tree: string): string {
     const { model, effort } = settings.models.finalRetry;
     const who =
       run.retries >= settings.maxRetries
-        ? `Last retry: start a new crewloop-worker with model "${model}" and effort "${effort}"`
+        ? `Last retry: start a new ${agentName('worker')} with model "${model}" and effort "${effort}"`
         : 'Resume the same worker with SendMessage';
     return `${who}. Send it only these failures:\n${list(run.failures)}`;
   }
   switch (missing(run, tree)[0]) {
     case 'build':
-      return 'Start crewloop-worker with the contract path and its part number.';
+      return `Start ${agentName('worker')} with the contract path and its part number.`;
     case 'gate':
       return `Run: ${CLI} gate`;
     case 'test':
-      return 'Start crewloop-tester with the contract.md and changes.diff paths.';
+      return `Start ${agentName('tester')} with the contract.md and changes.diff paths.`;
     case 'evaluate':
       if (failedReview(run, tree)) {
         return `The review already failed this code. Change it to fix these, then run: ${CLI} gate\n${list(run.failedOn!.evaluate!.failures)}`;
       }
-      return 'Start crewloop-evaluator with the contract.md and changes.diff paths.';
+      return `Start ${agentName('evaluator')} with the contract.md and changes.diff paths.`;
     default:
       return `Check each acceptance criterion yourself, then run: ${CLI} finish`;
   }

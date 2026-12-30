@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Claude Code plugin: `/plugin install crewloop --marketplace iamrishit8/crewloop` gives the same loop without running `init`; the first run writes a default config. A project with `init` keeps using its own hooks, and `doctor` warns if both are present. Run `update` so the project's hooks know the plugin's agent names.
 - Autonomous mode: `auto plan` writes a task list, and `auto run` works through it, one `claude -p` session per task, committing on its own branch, with `pause`, `stop`, `resume` and `cancel` and limits on tasks, sessions, time, context and usage. `auto resume` allows a run over its token budget one more. Real unattended runs are not yet verified. Run `update` so `.crewloop/auto/` is ignored by Git.
 - Fixed: `gate` now says a blocked or unreadable-report warning before the next step, another agent starting keeps the unreadable one, and `resume` names a run it takes over from another chat. Run `update` to get it.
 - Token budget per run: set `config tokenBudget <tokens>` and a run that uses more pauses and asks you. Off by default. It is checked between steps, so one agent can overshoot, and it relies on Claude Code's internal transcript format. Run `update` to get it.

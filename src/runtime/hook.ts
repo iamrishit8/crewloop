@@ -6,6 +6,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { differing, fingerprint, snapshot } from './checks.js';
+import { bare, CLI, hasOwnHooks, PLUGIN } from './host.js';
 import { relevantLessons } from './memory.js';
 import { acceptTests, fold, inProject, isTest, owns, readParts, sweepTests } from './ownership.js';
 import { fail, failedReview, holds, judge, missing, nextStep, warnings } from './rules.js';
@@ -106,7 +107,7 @@ function beforeTool(root: string, event: Event, run: Run | undefined): void {
   }
   if (agent === 'crewloop-scout') return;
   if (!run || !isOpen(run)) {
-    return deny('No Crewloop run is open. Start one first: node .crewloop/runtime/cli.js start <small|solo|full> <name>');
+    return deny('No Crewloop run is open. Start one first: ' + CLI + ' start <small|solo|full> <name>');
   }
   const settings = loadSettings(root);
   const tree = fingerprint(root, run.base);
@@ -256,7 +257,7 @@ function handOver(root: string, event: Event, run: Run): void {
 function sessionStopping(root: string, event: Event, run: Run): void {
   if (run.status !== 'active' || run.session !== event.session_id) return;
   // Agents run in the background, so the session may wait for them.
-  if (event.background_tasks?.some((t) => t.status === 'running' && t.agent_type?.startsWith('crewloop-'))) return;
+  if (event.background_tasks?.some((t) => t.status === 'running' && bare(t.agent_type ?? '').startsWith('crewloop-'))) return;
 
   const settings = loadSettings(root);
   const tree = fingerprint(root, run.base);
@@ -279,16 +280,20 @@ function sessionStopping(root: string, event: Event, run: Run): void {
   const left = missing(updated, tree);
   reply({
     decision: 'block',
-    reason: `Crewloop run ${run.id} is not finished${left.length ? ` (missing: ${left.join(', ')})` : ''}. ${warned}${nextStep(updated, settings, tree)}\nTo ask the user something or stop, first run: node .crewloop/runtime/cli.js pause (or cancel).`,
+    reason: `Crewloop run ${run.id} is not finished${left.length ? ` (missing: ${left.join(', ')})` : ''}. ${warned}${nextStep(updated, settings, tree)}\nTo ask the user something or stop, first run: ${CLI} pause (or cancel).`,
   });
 }
 
 try {
   const event = JSON.parse(readFileSync(0, 'utf8')) as Event;
   const root = process.env.CLAUDE_PROJECT_DIR ?? event.cwd;
+  if (event.agent_type) event.agent_type = bare(event.agent_type);
+  const started = event.tool_input?.subagent_type;
+  if (started) event.tool_input!.subagent_type = bare(started);
   // Every edit in the main session comes through here, so it leaves before reading anything.
   const unowned = EDIT_TOOLS.includes(event.tool_name ?? '') && !event.agent_type?.startsWith('crewloop-');
-  if (!unowned && existsSync(join(root, '.crewloop', 'config.json'))) {
+  // A project's own hooks win, so that nothing runs twice.
+  if (!unowned && existsSync(join(root, '.crewloop', 'config.json')) && !(PLUGIN && hasOwnHooks(root))) {
     const run = currentRun(root, event.session_id);
     if (event.hook_event_name === 'PreToolUse') beforeTool(root, event, run);
     else if (event.hook_event_name === 'UserPromptSubmit' || event.hook_event_name === 'PostToolUse') {

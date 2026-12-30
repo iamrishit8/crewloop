@@ -121,3 +121,6 @@ Owner's decision. Autonomous mode may run a script that starts a new claude -p s
 
 ## 036: The autonomous runner trusts run state, not the session
 2026-12-31. A task is committed only if its own Crewloop run ended `done`, whatever the session says or how it exits. A task that needs another session keeps that run, moved to the new session ID, because a fresh run would take the earlier session's changes, and any check they broke, as the starting point. For the same reason the runner stops rather than retrying over changes no run covers. Settings and the task list are read once, at approval, so a session can't widen its own limits. Limits of this: sessions may edit files and run the project's checks, so the allowed tool list is not a sandbox.
+
+## 037: Generate the plugin from the installed workflow and commit it
+2026-12-31. A plugin is installed straight from a Git repository, so its files must be in it. `npm run plugin` builds them from the templates and compiled runtime, and a test fails when they are stale, so there is no second copy to edit. Where a project has both installs, the project's wins: its files are the ones the team sees and has configured. The cost is that plugin users get balanced models whatever their config says, apart from the last retry, because agent frontmatter is fixed.

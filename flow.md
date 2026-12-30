@@ -12,11 +12,22 @@ The flows work as described. Choosing the tier, writing the contract and the fin
 
 Running `init` again uses the saved config as its defaults. Files you edited are kept unless you pass `--force`, which backs them up first. Turning off an optional agent removes its file if you haven't edited it.
 
+## Installing as a plugin
+
+1. The user installs `crewloop@crewloop` from the marketplace in this repository and restarts Claude Code.
+2. Hooks do nothing in a project without `.crewloop/config.json`.
+3. The first `start` there writes the default config with detected check commands, and `.crewloop/.gitignore`, overwriting nothing, and says what it wrote. It refuses in the home folder.
+4. The run then behaves as below. Commands run `cli.js` from the plugin, and agents are named `crewloop:crewloop-*`; hooks of either install accept both names.
+
+The plugin's `start` is told no project folder, so it uses the nearest folder, up to the repository's top, that has a config, and otherwise the current one. Run it from the folder Claude Code was started in, or the hooks won't see the run.
+
+With both installs in a project, the plugin's hooks exit (`.crewloop/runtime/hook.js` exists and the project settings name it), and `doctor` warns when user, project or local settings enable the plugin.
+
 ## Changing and removing
 
 - `update` reapplies the saved config without questions. Edited files are kept unless you pass `--force`; `--dry-run` previews.
 - `config` asks the questions again from the saved values, and `config <key> <value>` sets one value without a terminal. Changing `profile` resets the models. Both regenerate the installed files.
-- `doctor` writes nothing. It exits 1 when the workflow is broken (missing files, hooks or `CLAUDE.md` section, invalid config or settings), and only warns about outdated files or linters that check `.crewloop/`.
+- `doctor` writes nothing. It exits 1 when the workflow is broken (missing files, hooks or `CLAUDE.md` section, invalid config or settings), and only warns about outdated files or linters that check `.crewloop/`. In a project only the plugin set up, it checks the config and nothing else.
 - `uninstall` lists what it will do and asks first. It removes unchanged installed files, its hooks, its section, run state, the autonomous task list and state, config and manifest, then empty folders. Edited files and notes stay (`--force` removes edited installed files after a backup, but never your notes). Backups stay. If `settings.json` is not valid JSON, or a path leads outside the project, nothing is removed.
 
 ## Measuring

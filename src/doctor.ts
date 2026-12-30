@@ -1,4 +1,7 @@
 /** `crewloop doctor`: reports what is broken or out of date, and writes nothing. */
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import * as p from '@clack/prompts';
 import { ConfigError, defaultConfig, parseConfig, type Config } from './config.js';
 import { artifacts } from './templates.js';
@@ -49,6 +52,20 @@ export function diagnose(root: string): Findings {
     }
   }
 
+  const plugin = enabledPlugin(root);
+  const ownHooks = Object.values(parseSettings(readInside(root, '.claude/settings.json'))?.hooks ?? {}).some(hasHook);
+  // A project the plugin set up holds only a config, and has nothing else to check.
+  if (plugin && !ownHooks && readInside(root, MANIFEST) === undefined) {
+    notes.push(`Set up for the ${plugin} plugin, so there are no installed files to check.`);
+    return found;
+  }
+  if (plugin) {
+    warnings.push(
+      `The ${plugin} plugin is enabled as well as this install. The plugin's hooks stay off here, but its skill and agents are a second copy. ` +
+        `Turn it off for this project: add "enabledPlugins": { "${plugin}": false } to .claude/settings.local.json.`,
+    );
+  }
+
   const wanted = artifacts(config ?? fallback);
   for (const change of planChanges(root, wanted)) {
     const { path, action } = change;
@@ -85,6 +102,25 @@ export function diagnose(root: string): Findings {
     warnings.push(`${tool} is set up but doesn't ignore .crewloop/. Add that folder to its ignore list.`);
   }
   return found;
+}
+
+/** The Crewloop plugin's ID if Claude Code would load it here. Local settings override project, then user ones. */
+function enabledPlugin(root: string): string | undefined {
+  const user = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'settings.json');
+  const read = [
+    () => readFileSync(user, 'utf8'),
+    () => readInside(root, '.claude/settings.json'),
+    () => readInside(root, '.claude/settings.local.json'),
+  ];
+  const enabled: Record<string, unknown> = {};
+  for (const file of read) {
+    try {
+      Object.assign(enabled, (JSON.parse(file() ?? '{}') as { enabledPlugins?: object }).enabledPlugins);
+    } catch {
+      // Missing or broken settings enable nothing.
+    }
+  }
+  return Object.keys(enabled).find((id) => id.startsWith('crewloop@') && enabled[id] !== false);
 }
 
 const LINTERS = [

@@ -4,7 +4,7 @@ The installer, its update, check and removal commands, the enforced loop, projec
 
 ## Overview
 
-Crewloop has two parts:
+The installed workflow can also come from a Claude Code plugin (see below). Crewloop has two parts:
 
 1. **Installer:** the npm CLI. It runs when a user sets up, updates or removes Crewloop.
 2. **Installed workflow:** files in the user's project that Claude Code reads and runs. They work without the npm package.
@@ -27,11 +27,24 @@ npx crewloop init
 | Doctor | `src/doctor.ts` | Report faults without writing |
 | Stats | `src/stats.ts` | Show what each run caught, from run state, and total its tokens from Claude Code's transcripts |
 | Uninstall | `src/uninstall.ts` | Remove what was added, after confirming |
-| Detector | `src/detect.ts` | Find the stack and its check commands |
-| Config | `src/config.ts` | Defaults, model profiles, validation |
+| Detector | `src/runtime/detect.ts` | Find the stack and its check commands |
+| Config | `src/runtime/config.ts` | Defaults, model profiles, validation |
 | Wizard | `src/wizard.ts` | Turn answers into a config |
 | Templates | `src/templates.ts` | All installed text and Claude Code formats |
 | Writer | `src/writer.ts` | Plan, merge, remove, write and track files |
+
+## Plugin
+
+`src/plugin.ts` builds `plugin/` and `.claude-plugin/marketplace.json` from the same templates and compiled runtime as `init`. Both are committed, written by `npm run plugin`, and a test fails when they are out of date. Claude Code installs them from this repository, not from npm.
+
+| Path | Holds |
+|---|---|
+| `plugin/.claude-plugin/plugin.json` | Name and the package version |
+| `plugin/skills/`, `plugin/agents/` | The installed text, naming the plugin's runtime and its `crewloop:` agents; balanced models, scout included |
+| `plugin/hooks/hooks.json` | The same hooks, pointing into `${CLAUDE_PLUGIN_ROOT}` |
+| `plugin/runtime/` | The same scripts `init` copies |
+
+`runtime/host.js` tells a plugin copy from a project copy by the manifest beside it. A plugin copy finds the project from the working folder, writes a default config at `start` if there is none, and its hooks exit in a project with `init`'s own.
 
 ## Autonomous mode
 
@@ -66,6 +79,8 @@ It reads and changes run state through the same `runtime/state.js` as the workfl
 | `runtime/ownership.js` | Read the contract's `Part` lines, match paths to them and resolve where an edit would land | No |
 | `runtime/tokens.js` | Read token use from Claude Code's transcripts (also for `stats`) and pause a run over its budget | No |
 | `runtime/state.js` | Run state and locking | No |
+| `runtime/host.js` | What differs between a project copy and a plugin copy | No |
+| `runtime/config.js`, `runtime/detect.js` | Defaults and detected commands, for the config a plugin's `start` writes | No |
 | `runtime/memory.js` | Record, merge, cap and select lessons; append decisions | No |
 | Memory files | Store decisions and lessons | Only matching lessons reach agents |
 

@@ -3,7 +3,7 @@
  * them tokens on every run, so add to it only when it changes behaviour.
  */
 import { readFileSync } from 'node:fs';
-import type { Config, ModelChoice } from './config.js';
+import { IGNORED, type Config, type ModelChoice, type Role } from './config.js';
 
 export type Kind =
   /** Written and updated by Crewloop, unless the user has edited it. */
@@ -25,55 +25,53 @@ export interface Artifact {
 
 export function artifacts(config: Config): Artifact[] {
   const owned = (path: string, content: string): Artifact => ({ path, content, kind: 'owned' });
-  const agents = [
-    owned('.claude/agents/crewloop-worker.md', worker(config.models.worker)),
-    owned('.claude/agents/crewloop-tester.md', tester(config.models.tester)),
-    owned('.claude/agents/crewloop-evaluator.md', evaluator(config.models.evaluator)),
-  ];
-  if (config.scout) agents.push(owned('.claude/agents/crewloop-scout.md', scout(config.models.scout)));
 
   return [
     { path: '.crewloop/config.json', kind: 'config', content: JSON.stringify(config, null, 2) + '\n' },
-    owned('.crewloop/.gitignore', 'runs/\nbackups/\nauto/\n'),
-    ...runtime(),
-    { path: '.claude/settings.json', kind: 'hooks', content: JSON.stringify(HOOKS) },
-    ...agents,
-    owned('.claude/skills/crewloop/SKILL.md', SKILL),
+    owned('.crewloop/.gitignore', IGNORED),
+    // The user's linter shouldn't check our files.
+    ...runtime().map(({ name, content }) => owned(`.crewloop/runtime/${name}`, name.endsWith('.js') ? '/* eslint-disable */\n' + content : content)),
+    { path: '.claude/settings.json', kind: 'hooks', content: JSON.stringify(hooks('${CLAUDE_PROJECT_DIR}/.crewloop/runtime/hook.js')) },
+    ...agents(config.models, config.scout).map(({ name, content }) => owned(`.claude/agents/${name}.md`, content)),
+    owned('.claude/skills/crewloop/SKILL.md', skill(false)),
     { path: 'CLAUDE.md', kind: 'block', content: CLAUDE_BLOCK },
     { path: 'decisions.md', kind: 'seed', content: DECISIONS },
     { path: 'learning.md', kind: 'seed', content: LEARNING },
   ];
 }
 
-/** The compiled scripts in src/runtime, copied into the project so they run without this package. */
-function runtime(): Artifact[] {
-  // Resolves to dist/runtime whether this module runs from src/ or dist/.
-  const folder = new URL('../dist/runtime/', import.meta.url);
-  const files = ['state.js', 'rules.js', 'checks.js', 'memory.js', 'proof.js', 'ownership.js', 'tokens.js', 'cli.js', 'hook.js'].map((name) => ({
-    path: `.crewloop/runtime/${name}`,
-    kind: 'owned' as const,
-    // The user's linter shouldn't check our files.
-    content: '/* eslint-disable */\n' + readFileSync(new URL(name, folder), 'utf8'),
-  }));
-  // Keeps Node reading these as ES modules inside a CommonJS project.
-  return [{ path: '.crewloop/runtime/package.json', kind: 'owned', content: '{ "type": "module" }\n' }, ...files];
+export function agents(models: Record<Role, ModelChoice>, withScout: boolean): { name: string; content: string }[] {
+  const files = [
+    { name: 'crewloop-worker', content: worker(models.worker) },
+    { name: 'crewloop-tester', content: tester(models.tester) },
+    { name: 'crewloop-evaluator', content: evaluator(models.evaluator) },
+  ];
+  if (withScout) files.push({ name: 'crewloop-scout', content: scout(models.scout) });
+  return files;
 }
 
-const HOOK = {
-  type: 'command',
-  command: 'node',
-  args: ['${CLAUDE_PROJECT_DIR}/.crewloop/runtime/hook.js'],
-  timeout: 30,
-};
+/** The compiled scripts in src/runtime, copied so they run without this package. */
+export function runtime(): { name: string; content: string }[] {
+  // Resolves to dist/runtime whether this module runs from src/ or dist/.
+  const folder = new URL('../dist/runtime/', import.meta.url);
+  const names = ['state.js', 'rules.js', 'checks.js', 'memory.js', 'proof.js', 'ownership.js', 'tokens.js', 'config.js', 'detect.js', 'host.js', 'cli.js', 'hook.js'];
+  const files = names.map((name) => ({ name, content: readFileSync(new URL(name, folder), 'utf8') }));
+  // Keeps Node reading these as ES modules inside a CommonJS project.
+  return [{ name: 'package.json', content: '{ "type": "module" }\n' }, ...files];
+}
 
-const HOOKS = {
-  PreToolUse: [{ matcher: 'Agent|SubagentHandback|Edit|Write|NotebookEdit', hooks: [HOOK] }],
-  SubagentStart: [{ matcher: 'crewloop-(worker|tester|evaluator)', hooks: [HOOK] }],
-  SubagentStop: [{ matcher: 'crewloop-.*', hooks: [HOOK] }],
-  Stop: [{ hooks: [HOOK] }],
-  UserPromptSubmit: [{ hooks: [HOOK] }],
-  PostToolUse: [{ matcher: 'Agent', hooks: [HOOK] }],
-};
+/** Matchers are unanchored patterns, so they also match a plugin's `crewloop:crewloop-worker`. */
+export function hooks(script: string) {
+  const hook = { type: 'command', command: 'node', args: [script], timeout: 30 };
+  return {
+    PreToolUse: [{ matcher: 'Agent|SubagentHandback|Edit|Write|NotebookEdit', hooks: [hook] }],
+    SubagentStart: [{ matcher: 'crewloop-(worker|tester|evaluator)', hooks: [hook] }],
+    SubagentStop: [{ matcher: 'crewloop-.*', hooks: [hook] }],
+    Stop: [{ hooks: [hook] }],
+    UserPromptSubmit: [{ hooks: [hook] }],
+    PostToolUse: [{ matcher: 'Agent', hooks: [hook] }],
+  };
+}
 
 interface Agent {
   name: string;
@@ -179,7 +177,15 @@ const scout = (choice: ModelChoice) =>
 `,
   });
 
-const SKILL = `---
+export function skill(plugin: boolean): string {
+  const cli = plugin ? 'node "${CLAUDE_PLUGIN_ROOT}/runtime/cli.js"' : 'node .crewloop/runtime/cli.js';
+  const agent = (role: string) => `${plugin ? 'crewloop:' : ''}crewloop-${role}`;
+  // A plugin user has no config until `start` writes one.
+  const first = plugin
+    ? 'From the project folder, run `start <tier> <short-name>`, which creates `.crewloop/config.json` if missing. Then read it for `workers`.'
+    : 'Read `.crewloop/config.json` for `workers`, then run `start <tier> <short-name>`.';
+  const ifScout = plugin ? ' and the config has `scout: true`' : ' exists';
+  return `---
 name: crewloop
 description: Build, test and score a code change with a small agent crew. Use for features, bug fixes and risky changes.
 ---
@@ -187,11 +193,11 @@ description: Build, test and score a code change with a small agent crew. Use fo
 
 You are the orchestrator. The task is the user's request. $ARGUMENTS
 
-A script tracks the run, checks every report and computes the score. Run it as \`node .crewloop/runtime/cli.js <command>\` and do what it prints, giving \`start\`, \`gate\` and \`finish\` a 10 minute timeout. Hooks block steps taken out of order. Never edit anything under \`.crewloop/\` except your contract.
+A script tracks the run, checks every report and computes the score. Run it as \`${cli} <command>\` and do what it prints, giving \`start\`, \`gate\` and \`finish\` a 10 minute timeout. Hooks block steps taken out of order. Never edit anything under \`.crewloop/\` except your contract.
 
 ## 1. Start
 
-Read \`.crewloop/config.json\` for \`workers\`, then run \`start <tier> <short-name>\`.
+${first}
 
 | Tier | For |
 |---|---|
@@ -212,17 +218,17 @@ Write \`contract.md\` in the run folder:
 
 Don't read \`learning.md\`: agents receive the lessons that apply.
 
-\`workers\` is a maximum. Split only independent work. If you don't know where the code is and \`crewloop-scout\` exists, ask it first.
+\`workers\` is a maximum. Split only independent work. If you don't know where the code is and \`${agent('scout')}\`${ifScout}, ask it first.
 
 ## 3. Loop
 
-- Solo: make the change yourself, run \`gate\`, then give \`crewloop-evaluator\` the paths of \`contract.md\` and \`changes.diff\`. No other agents.
+- Solo: make the change yourself, run \`gate\`, then give \`${agent('evaluator')}\` the paths of \`contract.md\` and \`changes.diff\`. No other agents.
 
 Small and full:
 
-- Start one \`crewloop-worker\` per part, together if several. Pass the contract path and part number, not the contents. Wait for all.
+- Start one \`${agent('worker')}\` per part, together if several. Pass the contract path and part number, not the contents. Wait for all.
 - Run \`gate\`. It runs the checks and writes \`changes.diff\`.
-- Give \`crewloop-tester\`, then in the full tier \`crewloop-evaluator\`, the paths of \`contract.md\` and \`changes.diff\`.
+- Give \`${agent('tester')}\`, then in the full tier \`${agent('evaluator')}\`, the paths of \`contract.md\` and \`changes.diff\`.
 
 All tiers:
 
@@ -240,6 +246,7 @@ To ask the user something, run \`pause\` first, then \`resume\`. If they say to 
 
 Tell the user the tier, what changed, check results, score, retries used and any minor issues \`finish\` lists.
 `;
+}
 
 const CLAUDE_BLOCK = `<!-- crewloop:start -->
 ## Crewloop

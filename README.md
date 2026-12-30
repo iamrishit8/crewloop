@@ -22,6 +22,33 @@ Restart Claude Code, then:
 
 Needs Node 22.12+ and Claude Code 2.1.292 or later.
 
+### Or as a Claude Code plugin
+
+In Claude Code:
+
+```
+/plugin install crewloop --marketplace iamrishit8/crewloop
+```
+
+On Claude Code older than 2.1.275, run `/plugin marketplace add iamrishit8/crewloop`, then `/plugin install crewloop@crewloop`. Restart, then:
+
+```
+/crewloop:crewloop Add rate limiting to the login endpoint
+```
+
+Node is still needed. The loop and its checks are the same, generated from the same source. The differences:
+
+| | `npx crewloop init` | Plugin |
+|---|---|---|
+| Set up | Per project, with questions | Once. The first run in a project creates `.crewloop/config.json` with the check commands it detects |
+| Files in your project | Agents, skill, hooks, scripts, `CLAUDE.md` section | Only `.crewloop/`, plus `decisions.md` and `learning.md` once something is recorded |
+| Model settings | All apply | Agents use the balanced models and the scout's is fixed; only `models.finalRetry` is read from your config. `profile` and `models.*` apply fully only to `init` |
+| Shared through Git | Yes | Each person installs the plugin |
+| Used automatically for changes | `CLAUDE.md` asks for it | Only the skill's description, or run it yourself |
+| Autonomous mode | Yes | No: it needs `init` |
+
+If a project has both, the project's hooks run and the plugin's do nothing, so nothing happens twice. `npx crewloop doctor` warns, and says how to turn the plugin off there.
+
 ## How it works
 
 ```
@@ -179,6 +206,8 @@ Your edited files are never overwritten without `--force`. If your linter or for
 npm install
 npm run check
 ```
+
+After changing `src/templates.ts` or `src/runtime/`, run `npm run plugin` to rebuild the committed plugin.
 
 See [architecture.md](https://github.com/iamrishit8/crewloop/blob/main/architecture.md) and [flow.md](https://github.com/iamrishit8/crewloop/blob/main/flow.md).
 

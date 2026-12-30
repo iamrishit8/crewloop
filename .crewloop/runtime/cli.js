@@ -1,16 +1,17 @@
 /* eslint-disable */
-/** Commands the orchestrator runs: node .crewloop/runtime/cli.js <command> */
+/** Commands the orchestrator runs: node .crewloop/runtime/cli.js <command>, or the plugin's copy of it. */
 import { writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUDGET, differing, fingerprint, runChecks, runGate, snapshot, startingPoint, writeDiff } from './checks.js';
+import { agentName, CLI, PLUGIN, projectRoot, setUp } from './host.js';
 import { addDecision, addLesson } from './memory.js';
 import { covers, readParts, sweepTests } from './ownership.js';
 import { prove } from './proof.js';
 import { fail, missing, nextStep, warnings } from './rules.js';
 import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, save } from './state.js';
 import { budgetOf, checkBudget, tokensUsed } from './tokens.js';
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const root = PLUGIN ? projectRoot(process.cwd()) : join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const session = process.env.CLAUDE_CODE_SESSION_ID ?? '';
 const [command, ...args] = process.argv.slice(2);
 function open() {
@@ -43,7 +44,8 @@ function heard(run) {
     });
 }
 const summary = (run) => `${run.id}: ${run.status}, retries ${run.retries}${run.score === undefined ? '' : `, score ${run.score}`}`;
-const folder = (id) => relative(root, runDir(root, id)).replaceAll('\\', '/');
+// The plugin's commands work from any folder of the project, so its paths do too.
+const folder = (id) => relative(PLUGIN ? process.cwd() : root, runDir(root, id)).replaceAll('\\', '/');
 const next = (run) => console.log(nextStep(run, loadSettings(root), fingerprint(root, run.base)));
 /** The next step, unless the run has just gone over its token budget. */
 const budgeted = (run) => next(checkBudget(root, run, loadSettings(root)));
@@ -74,6 +76,9 @@ function start(words) {
         stop('Tier must be trivial, small, solo or full.');
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'task';
     const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+    const created = PLUGIN ? setUp(root) : undefined;
+    if (created)
+        console.log(created);
     const { commands } = loadSettings(root);
     const base = startingPoint(root);
     const owned = tier === 'small' || tier === 'full';
@@ -102,11 +107,11 @@ function start(words) {
     if (unfinished.length)
         console.log(`Could not finish: ${unfinished.join(', ')}. The gate will fail unless they can run to the end.`);
     if (tier === 'trivial')
-        console.log('Make the change, then run: node .crewloop/runtime/cli.js finish');
+        console.log(`Make the change, then run: ${CLI} finish`);
     else if (tier === 'solo')
-        console.log('Write contract.md (no Parts) in that folder, make the change yourself, then run: node .crewloop/runtime/cli.js gate');
+        console.log(`Write contract.md (no Parts) in that folder, make the change yourself, then run: ${CLI} gate`);
     else
-        console.log('Write contract.md in that folder, then start crewloop-worker.');
+        console.log(`Write contract.md in that folder, then start ${agentName('worker')}.`);
 }
 /** Says which files changed since `start` that no part owns. Silent without readable parts. */
 function strays(run) {

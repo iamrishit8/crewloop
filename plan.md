@@ -221,9 +221,9 @@ Crewloop works through a list of tasks by itself. A script starts a new `claude 
 
 ## Phase 11: Claude Code plugin
 
-- [ ] Check the current plugin docs, and decide how a plugin and `npx crewloop init` share one source
-- [ ] Package the skill, agents and hooks as a plugin
-- [ ] Make `doctor` detect a project that has both installed
+- [x] Check the current plugin docs, and decide how a plugin and `npx crewloop init` share one source
+- [x] Package the skill, agents and hooks as a plugin
+- [x] Make `doctor` detect a project that has both installed
 
 **Exit:** the plugin passes Claude Code's own validation, and both ways of installing give the same workflow.
 
