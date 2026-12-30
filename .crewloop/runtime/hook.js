@@ -5,10 +5,9 @@
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fingerprint } from './checks.js';
+import { differing, fingerprint, snapshot } from './checks.js';
 import { relevantLessons } from './memory.js';
-import { inProject, owns, readParts } from './ownership.js';
-import { TEST_FILE } from './proof.js';
+import { acceptTests, fold, inProject, isTest, owns, readParts, sweepTests } from './ownership.js';
 import { fail, failedReview, holds, judge, missing, nextStep } from './rules.js';
 import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, runsDir, save } from './state.js';
 const MAX_REJECTED = 2;
@@ -34,9 +33,9 @@ function beforeEdit(root, event, run) {
     const path = file ? inProject(root, file) : undefined;
     if (path === undefined)
         return;
-    if (path === '.crewloop' || path.startsWith('.crewloop/'))
+    if (/^\.crewloop(\/|$)/.test(fold(path)))
         return deny("Crewloop agents can't edit anything under .crewloop/.");
-    if (event.agent_type === 'crewloop-tester' && !TEST_FILE.test(path)) {
+    if (event.agent_type === 'crewloop-tester' && !isTest(path)) {
         return deny('The tester may edit only test files: under test/, tests/, spec/ or __tests__/, or named *.test.*, *.spec.*, *_test.* or test_*.py. Report source problems instead.');
     }
     const id = event.agent_id;
@@ -99,8 +98,17 @@ function beforeTool(root, event, run) {
     if (run.awaitingFix || !holds(run, needs, tree) || (solo && failedReview(run, tree)))
         deny(`Too early for ${agent}. ${step()}`);
 }
-/** Gives a starting agent only the lessons that match its task. */
+/** Remembers what a tester started with, and gives a starting agent the lessons that match its task. */
 function agentStarting(root, event, run) {
+    if (event.agent_type === 'crewloop-tester') {
+        const found = snapshot(root, run.base);
+        if (found) {
+            change(root, run.id, (fresh) => {
+                sweepTests(root, fresh);
+                (fresh.testing ??= {})[event.agent_id ?? event.agent_type] = { files: found };
+            });
+        }
+    }
     const contract = join(runDir(root, run.id), 'contract.md');
     if (!existsSync(contract))
         return;
@@ -123,9 +131,20 @@ function agentStopped(root, event, run) {
     const report = existsSync(file) ? readFileSync(file, 'utf8') : (event.last_assistant_message ?? '');
     rmSync(file, { force: true });
     const settings = loadSettings(root);
-    const verdict = judge(agent, report, settings);
+    let verdict = judge(agent, report, settings);
+    // Whatever it edited with, the tester may only have changed tests.
+    const before = agent === 'crewloop-tester' ? run.testing?.[id]?.files : undefined;
+    const touched = before ? differing(root, run.base, before) : {};
+    const source = Object.keys(touched).filter((path) => !isTest(path) && !run.exempt?.includes(path));
+    if (source.length) {
+        const failure = `tester changed source files: ${source.join(', ')}; revert them`;
+        verdict = { kind: 'fail', failures: [failure], notes: verdict.kind === 'pass' || verdict.kind === 'fail' ? verdict.notes : [] };
+    }
     const tree = fingerprint(root, run.base);
     change(root, run.id, (fresh) => {
+        // Whether or not the report can be read.
+        if (before)
+            acceptTests(root, fresh, before);
         if (verdict.kind === 'invalid') {
             const times = (fresh.rejected[id] ?? 0) + 1;
             fresh.rejected[id] = times;
@@ -136,9 +155,12 @@ function agentStopped(root, event, run) {
                     reason: `Crewloop can't accept your report: ${verdict.problem}. Send the complete report again in the required format.`,
                 });
             }
+            else
+                delete fresh.testing?.[id];
             return;
         }
         delete fresh.rejected[id];
+        delete fresh.testing?.[id];
         fresh.stalls = 0;
         if (verdict.kind === 'blocked')
             return;
@@ -151,6 +173,9 @@ function agentStopped(root, event, run) {
             fresh.passed = { build: tree };
             return;
         }
+        // A solo reviewer's second look at code it failed changes nothing.
+        if (agent === 'crewloop-evaluator' && failedReview(fresh, tree))
+            return;
         (fresh.notes ??= {})[agent === 'crewloop-tester' ? 'test' : 'evaluate'] = verdict.notes ?? [];
         if (verdict.kind === 'fail') {
             fresh.score = verdict.score ?? fresh.score;
@@ -162,7 +187,7 @@ function agentStopped(root, event, run) {
             if (verdict.testsAdded)
                 delete fresh.passed.gate;
         }
-        else if (!failedReview(fresh, tree)) {
+        else {
             fresh.score = verdict.score;
             fresh.passed.evaluate = tree;
         }

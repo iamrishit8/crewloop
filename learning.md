@@ -6,3 +6,4 @@ One line each, as `- [area] lesson`. Crewloop merges repeats, keeps 40 and gives
 - [git] Fingerprints meant to survive commits need commit-invariance tests for nested repositories; limit: a further edit to an already-dirty nested file is not detected.
 - [runtime/git] User Git config can change `git diff` output; pass explicit flags for any setting the fingerprint or diff depends on, and test with that config set.
 - [proof] Never link real folders into a sandbox that runs project commands; copy them, and test with a command that deletes dependencies.
+- [git] `git diff` rewrites the index's stat data even with --no-optional-locks; assert index bytes when forcing a refresh.

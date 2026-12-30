@@ -1,7 +1,7 @@
 // Drives the installed scripts the way Claude Code would, without any model.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
 import { fingerprint, notStarted, runChecks, runGate, startingPoint, writeDiff } from '../src/runtime/checks.js';
 import { project } from './helpers.js';
@@ -738,9 +738,13 @@ test('a solo run needs proof of its fix only with --fix', () => {
   };
   expect(finish(solo())).toContain('Run complete');
   const t = solo('--fix');
-  expect(finish(t)).toContain('No test was added or changed');
-  expect(finish(t)).toContain('No test was added or changed');
-  expect(t.state().retries).toBe(1);
+  // Reaching the proof again costs another review, so it counts each time and ends at the limit.
+  for (let retries = 1; retries <= 3; retries++) {
+    expect(finish(t)).toContain('No test was added or changed');
+    expect(t.state()).toMatchObject({ status: 'active', retries, awaitingFix: true });
+  }
+  expect(finish(t)).toContain('Out of retries');
+  expect(t.state().status).toBe('escalated');
 });
 
 test.each([
@@ -748,6 +752,8 @@ test.each([
   '**Part 1**: code.js\n',
   'Part 1 (api): code.js\n',
   '- Part 1: code.js\nPart 2 - docs/\n',
+  '- [ ] Part 1: code.js\n',
+  'Part 1: code.js\n- [x] Part 2: docs/\n',
 ])('a line that starts like a part line but does not parse (%j) leaves workers unrestricted', (contract) => {
   const t = owned(contract);
   expect(t.worker('other.js')).toBeUndefined();
@@ -759,4 +765,143 @@ test('an existing folder listed without a slash is a folder', () => {
   mkdirSync(join(t.root, 'src'));
   expect(t.worker('src/a.js')).toBeUndefined();
   expect(t.worker('other.js')).toContain('only: src/.');
+});
+
+/** A small run whose one part is code.js, with `setup` changes made before it starts. */
+function checked(prepare: (t: ReturnType<typeof setup>) => void = () => {}, part = 'code.js') {
+  const t = setup();
+  prepare(t);
+  t.cli('start', 'small', 'demo');
+  writeFileSync(join(t.root, '.crewloop/runs', t.state().id, 'contract.md'), `Part 1: ${part}\n`);
+  const write = (path: string, text = 'changed\n') => {
+    mkdirSync(dirname(join(t.root, path)), { recursive: true });
+    writeFileSync(join(t.root, path), text);
+  };
+  const tester = () => t.hook({ hook_event_name: 'SubagentStart', agent_type: 'crewloop-tester', agent_id: 'tester' });
+  return { ...t, write, tester };
+}
+
+test('a file changed by any means outside every part fails the gate, as one retry', () => {
+  const t = checked();
+  t.work('export const value = 2;\n');
+  t.write('src/New.js');
+  rmSync(join(t.root, 'check.cjs'));
+  const out = t.cli('gate');
+  expect(out).toContain('Changed outside every part:\ncheck.cjs\nsrc/New.js\nRevert these files, or add them to a part');
+  // The checks didn't run, or the missing script would have failed them.
+  expect(out).not.toContain('test failed');
+  t.cli('gate');
+  expect(t.state()).toMatchObject({ retries: 1, awaitingFix: true });
+  expect(t.state().passed.gate).toBeUndefined();
+
+  git(t.root, 'checkout', '--', 'check.cjs');
+  rmSync(join(t.root, 'src'), { recursive: true });
+  expect(t.cli('gate')).toContain('Gate passed');
+});
+
+test('earlier uncommitted work is exempt until it changes or is put back', () => {
+  const t = checked(({ root }) => {
+    writeFileSync(join(root, 'mine.js'), 'mine\n');
+    writeFileSync(join(root, 'package.json'), '{"scripts":{"test":"node check.cjs"} }');
+  });
+  expect(t.cli('gate')).toContain('Gate passed');
+  git(t.root, 'checkout', '--', 'package.json');
+  t.write('mine.js');
+  expect(t.cli('gate')).toContain('outside every part:\nmine.js\npackage.json\n');
+});
+
+test('files the checks write are exempt, at the start and in a gate', () => {
+  const t = checked(({ root }) => {
+    const out = "const fs=require('fs');fs.writeFileSync('report.txt',String(Math.random()));";
+    writeFileSync(join(root, 'check.cjs'), `${out}if(fs.existsSync('.crewloop/flag'))fs.writeFileSync('later.txt',String(Math.random()));`);
+    commit(root);
+  });
+  writeFileSync(join(t.root, '.crewloop/flag'), '');
+  t.work('export const value = 2;\n');
+  expect(t.cli('gate')).toContain('Gate passed');
+  expect(t.state().exempt.sort()).toEqual(['later.txt', 'report.txt']);
+  expect(t.cli('gate')).toContain('Gate passed');
+});
+
+test('a tester that changes source by any means is sent back, even if it passed', () => {
+  const t = checked();
+  t.work('export const value = 2;\n');
+  t.cli('gate');
+  t.tester();
+  t.write('code.js', 'export const value = 3;\n');
+  t.write('tests/a.test.js');
+  t.agent('tester', passing);
+  expect(t.state()).toMatchObject({ retries: 1, failures: ['tester changed source files: code.js; revert them'] });
+  expect(t.state().passed.test).toBeUndefined();
+});
+
+test("a tester's new tests are accepted by the gate until someone else changes them", () => {
+  const t = checked();
+  t.work('export const value = 2;\n');
+  t.cli('gate');
+  t.tester();
+  t.write('tests/a.test.js');
+  t.agent('tester', { ...passing, tests_added: ['tests/a.test.js'] });
+  expect(t.state()).toMatchObject({ retries: 0 });
+  expect(t.cli('gate')).toContain('Gate passed');
+  t.write('tests/a.test.js', 'weakened\n');
+  expect(t.cli('gate')).toContain('outside every part:\ntests/a.test.js');
+});
+
+test('solo and trivial runs have no ownership check, nor does a part with an over-long path break one', () => {
+  const t = solo();
+  writeFileSync(join(t.root, '.crewloop/runs', t.state().id, 'contract.md'), 'Part 1: code.js\n');
+  writeFileSync(join(t.root, 'other.js'), 'x\n');
+  expect(t.cli('gate')).toContain('Gate passed');
+
+  const long = checked(undefined, `code.js, ${'a'.repeat(5000)}`);
+  long.write('other.js');
+  expect(long.cli('gate')).toContain('outside every part:\nother.js');
+});
+
+test('a denied edit names the path as written', () => {
+  expect(owned().worker('Other/New.js')).toContain('Other/New.js is outside your part');
+});
+
+test('an ignored second solo review leaves the notes alone', () => {
+  const t = solo();
+  t.cli('gate');
+  t.agent('evaluator', { ...ratings(70), fixes: ['name it better'] });
+  const before = t.state();
+  t.agent('evaluator', { ...ratings(100), fixes: ['something else'] }, 'second');
+  expect(t.state().notes).toEqual(before.notes);
+});
+
+test('a re-stamped file is not a change, even with index refresh off, and the index stays as it was', () => {
+  const t = checked(({ root }) => void git(root, 'config', 'diff.autoRefreshIndex', 'false'));
+  const index = () => readFileSync(join(t.root, '.git/index'));
+  const before = index();
+  utimesSync(join(t.root, 'check.cjs'), new Date(0), new Date(0));
+  expect(t.cli('gate')).toContain('Gate passed');
+  expect(index()).toEqual(before);
+});
+
+test.each(['is interrupted', 'sends unreadable reports'])("a tester that %s still leaves its tests accepted, not its source changes", (how) => {
+  const t = checked();
+  t.work('export const value = 2;\n');
+  t.cli('gate');
+  t.tester();
+  t.write('tests/a.test.js');
+  if (how === 'sends unreadable reports') expect(t.agent('tester', 'all good').decision).toBe('block');
+  t.write('other.js');
+  expect(t.cli('gate')).toContain('outside every part:\nother.js\nRevert');
+  rmSync(join(t.root, 'other.js'));
+  expect(t.cli('gate')).toContain('Gate passed');
+  // Once taken, a later edit is no longer the tester's.
+  t.write('tests/a.test.js', 'weakened\n');
+  expect(t.cli('gate')).toContain('outside every part:\ntests/a.test.js');
+});
+
+test("the next tester's start accepts the tests an interrupted one left", () => {
+  const t = checked();
+  t.tester();
+  t.write('tests/a.test.js');
+  t.hook({ hook_event_name: 'SubagentStart', agent_type: 'crewloop-tester', agent_id: 'second' });
+  t.agent('tester', passing, 'second');
+  expect(t.state().snapshot['tests/a.test.js']).toBeDefined();
 });

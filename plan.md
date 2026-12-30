@@ -194,6 +194,8 @@ A run passes at **80/100**. An unmet criterion or a critical bug fails it regard
 
 **Exit:** automated tests show that a fix whose test also passes on the old code is sent back, and an edit outside an agent's files is denied.
 
+Added later: in real sessions agents edit through `Bash`, which the edit hook never sees, so the gate and the tester's stop also check what changed.
+
 ## Phase 9: Lower cost
 
 - [x] Solo tier: the main session writes the code, then the gate and one independent reviewer check it

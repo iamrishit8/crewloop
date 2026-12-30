@@ -9,6 +9,9 @@ export type Tier = 'trivial' | 'small' | 'solo' | 'full';
 export type Stage = 'build' | 'gate' | 'test' | 'evaluate';
 export type Status = 'active' | 'paused' | 'done' | 'escalated' | 'cancelled';
 
+/** Changed paths, each with a hash of what it held. */
+export type Snapshot = Record<string, string>;
+
 export interface Caught {
   stage: Exclude<Stage, 'build'> | 'proof';
   failures: string[];
@@ -31,6 +34,12 @@ export interface Run {
   base?: string;
   /** Checks that already failed when the run started, and haven't passed since. */
   baseline?: string[];
+  /** Small and full runs: what was already changed when the run started, and the tester's tests since. */
+  snapshot?: Snapshot;
+  /** Files the checks create or change, which no part has to own. */
+  exempt?: string[];
+  /** What was changed when each tester started, by agent ID. Swept once a gate or later tester took its tests. */
+  testing?: Record<string, { files: Snapshot; swept?: boolean }>;
   /** Passed stages, each with the working-tree fingerprint it passed on. */
   passed: Partial<Record<Stage, string>>;
   /** What the last failure was, to send back to a worker. */

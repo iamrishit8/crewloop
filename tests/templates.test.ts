@@ -44,6 +44,6 @@ test('keeps installed prompts small', () => {
   const size = (match: string) =>
     all.filter((a) => a.path.includes(match)).reduce((sum, a) => sum + a.content.length, 0);
   expect(size('CLAUDE.md')).toBeLessThan(400);
-  expect(size('SKILL.md')).toBeLessThan(2600);
+  expect(size('SKILL.md')).toBeLessThan(2900);
   expect(size('.claude/agents/')).toBeLessThan(3000);
 });

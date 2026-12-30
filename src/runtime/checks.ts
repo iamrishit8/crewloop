@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Snapshot } from './state.js';
 
 /** Files Crewloop or the orchestrator writes during a run; editing them isn't a code change. */
 const CODE_ONLY = ['--', '.', ':(exclude).crewloop', ':(exclude)decisions.md', ':(exclude)learning.md'];
@@ -74,6 +75,34 @@ export function fingerprint(root: string, base?: string): string {
     hash.update(`${path}\0${data.length}\0`).update(data);
   }
   return hash.digest('hex').slice(0, 16);
+}
+
+const hashOf = (root: string, path: string) => createHash('sha256').update(content(root, path)).digest('hex').slice(0, 16);
+
+/** Unset outside Git. */
+export function snapshot(root: string, base?: string): Snapshot | undefined {
+  const paths = changed(root, base);
+  return paths && Object.fromEntries(paths.map((path) => [path, hashOf(root, path)]));
+}
+
+/** Git lists a re-stamped but identical file when `diff.autoRefreshIndex` is off. */
+function asAtBase(root: string, base: string, path: string): boolean {
+  const stat = lstatSync(join(root, path), { throwIfNoEntry: false });
+  if (!stat?.isFile()) return false;
+  const [mode, , oid] = git(root, ['ls-tree', base, '--', path])?.split(/\s/) ?? [];
+  const sameMode = process.platform === 'win32' || mode === (stat.mode & 0o100 ? '100755' : '100644');
+  return sameMode && git(root, ['hash-object', '--', path])?.trim() === oid;
+}
+
+/** The paths that no longer hold what they did at `before`, with what they hold now. */
+export function differing(root: string, base: string | undefined, before: Snapshot): Snapshot {
+  const now = changed(root, base);
+  if (!now) return {};
+  // A file put back to how the run started, or deleted, is no longer listed.
+  const paths = [...new Set([...Object.keys(before), ...now])].sort();
+  const from = since(root, base)!;
+  const moved = ([path, hash]: string[]) => (path! in before ? before[path!] !== hash : !asAtBase(root, from, path!));
+  return Object.fromEntries(paths.map((path) => [path, hashOf(root, path)]).filter(moved));
 }
 
 /** A note goes first, where the tester and evaluator will see it. */

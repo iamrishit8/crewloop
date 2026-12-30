@@ -58,7 +58,7 @@ The retry limit also applies to the Trivial and Solo tiers.
 
 ### Solo
 
-The main session writes the code, then runs the gate, then `crewloop-evaluator` reviews it with the same report and score as in the full tier. There is no worker or tester, and no final check stage is enforced. Failures go back to the main session. Each failed gate or review counts once: repeating it on unchanged code costs nothing, and the reviewer is not started again on code it failed, so change the code first (Git projects). After the retry limit the run escalates.
+The main session writes the code, then runs the gate, then `crewloop-evaluator` reviews it with the same report and score as in the full tier. There is no worker or tester, and no final check stage is enforced. Failures go back to the main session. Each failed gate or review counts once: repeating it on unchanged code costs nothing (a failed proof counts every time, as reaching it again costs a review), and the reviewer is not started again on code it failed, so change the code first (Git projects). After the retry limit the run escalates.
 
 ## The gate
 
@@ -112,6 +112,8 @@ A short file written before any code. It contains the goal, testable acceptance 
 | A worker edits a file outside its part | Denied, with its allowed paths |
 | The tester edits a file that is not a test file | Denied |
 | A Crewloop agent edits under `.crewloop/` | Denied |
+| A file changed outside every part, by any means (small and full, Git projects) | The gate fails before its checks |
+| The tester leaves a non-test file changed, by any means (Git projects) | Its report counts as a failure |
 
 `pause` and `cancel` always work. Enforcement guards against skipped steps, not against a model that deliberately cancels a run or edits its state.
 
@@ -121,9 +123,19 @@ The contract has a line per worker, `Part <n>: <path>, <path>`, optionally as a 
 
 A worker's first allowed edit claims the part holding that file, and later edits must stay in it. A path listed in two parts claims neither. Test files are the same ones the proof of a fix counts. With no contract, no `Part` lines, or one that can't be read, workers are not restricted and `gate` prints a warning in small and full runs. Any line that starts like a part line (with a heading, list or bold marker) but can't be read counts as unreadable. A listed folder that exists needs no slash. The tester and `.crewloop/` rules still apply.
 
-What this cannot stop:
+Shell commands don't reach that hook, so in Git projects the result is checked too. `start` (small and full) and the start of each tester record a hash of every changed or untracked file.
 
-- Edits made through shell commands. Only `Edit`, `Write` and `NotebookEdit` are checked.
+- A gate compares against `start` before running the checks. A changed or deleted file in no part fails it, like any gate failure: revert the file or add it to a part. Without readable `Part` lines there is no check.
+- When the tester stops, any file it leaves different that is not a test file turns its report into a failure, with or without parts. Its test changes are then accepted by later gates, whether or not the report can be read. A tester that never stops has them accepted once, by the next gate or tester.
+- Files the checks create or change, at `start` or in a gate, are exempt from then on.
+
+The gate cannot tell who changed a file, so your own edits, or a pull or branch switch during a run, are flagged too.
+
+What this cannot catch:
+
+- A worker editing another worker's part through the shell. Only the edit tools are held to one part.
+- A change reverted before the check.
+- Changes to files Git ignores, or to files the checks have written.
 - A worker starting on the wrong part. Its part is chosen by its first edit, not by the number it was given.
 
 ## Severity

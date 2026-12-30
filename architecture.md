@@ -46,9 +46,9 @@ npx crewloop init
 | `runtime/cli.js` | Start, gate, finish, pause and cancel runs | No |
 | `runtime/hook.js` | Order stages, keep agents to their files, read reports, block early stops | No |
 | `runtime/rules.js` | Scoring, retries and the next step | No |
-| `runtime/checks.js` | Baseline and gate (built-in and custom checks), diff and tree fingerprint | No |
+| `runtime/checks.js` | Baseline and gate (built-in and custom checks), diff, tree fingerprint and file snapshots | No |
 | `runtime/proof.js` | Check that a fix's changed tests fail on the starting code, in a temporary copy | No |
-| `runtime/ownership.js` | Read the contract's `Part` lines and resolve where an edit would land | No |
+| `runtime/ownership.js` | Read the contract's `Part` lines, match paths to them and resolve where an edit would land | No |
 | `runtime/state.js` | Run state and locking | No |
 | `runtime/memory.js` | Record, merge, cap and select lessons; append decisions | No |
 | Memory files | Store decisions and lessons | Only matching lessons reach agents |
@@ -62,6 +62,7 @@ The runtime is written in `src/runtime/`, compiled, and copied into `.crewloop/r
 - Agents exchange file paths and short reports, not full transcripts.
 - The hook reads a report from the handback call when present, and from the final message otherwise.
 - A passed stage stores a fingerprint of the content changed since the run's starting commit, so later edits invalidate it and committing alone does not.
+- File ownership is held twice: the hook refuses edit tools, and file snapshots catch what shell commands changed, after the fact.
 - A hook error lets Claude continue. Failing open is preferred to trapping the user.
 - `.crewloop/manifest.json` records a hash of what the writer wrote. A file that no longer matches was edited by the user and is left alone.
 - The writer refuses paths that resolve outside the project.

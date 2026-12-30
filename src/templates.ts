@@ -214,9 +214,16 @@ Don't read \`learning.md\`: agents receive the lessons that apply.
 
 ## 3. Loop
 
+- Solo: make the change yourself, run \`gate\`, then give \`crewloop-evaluator\` the paths of \`contract.md\` and \`changes.diff\`. No other agents.
+
+Small and full:
+
 - Start one \`crewloop-worker\` per part, together if several. Pass the contract path and part number, not the contents. Wait for all.
 - Run \`gate\`. It runs the checks and writes \`changes.diff\`.
 - Give \`crewloop-tester\`, then in the full tier \`crewloop-evaluator\`, the paths of \`contract.md\` and \`changes.diff\`.
+
+All tiers:
+
 - After each agent, run \`status\` to get the next step. On a failure it lists what to send back.
 - Last, check each criterion against the diff yourself and run \`finish\`. Only \`finish\` completes a run.
 

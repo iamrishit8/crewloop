@@ -3,9 +3,9 @@
 import { writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BUDGET, fingerprint, runChecks, runGate, startingPoint, writeDiff } from './checks.js';
+import { BUDGET, differing, fingerprint, runChecks, runGate, snapshot, startingPoint, writeDiff } from './checks.js';
 import { addDecision, addLesson } from './memory.js';
-import { readParts } from './ownership.js';
+import { covers, readParts, sweepTests } from './ownership.js';
 import { prove } from './proof.js';
 import { fail, missing, nextStep } from './rules.js';
 import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, save } from './state.js';
@@ -41,13 +41,17 @@ function start(words) {
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'task';
     const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
     const { commands } = loadSettings(root);
+    const base = startingPoint(root);
+    const owned = tier === 'small' || tier === 'full';
+    const untouched = owned ? snapshot(root, base) : undefined;
     const { passed, failed } = runChecks(root, commands);
     const broken = failed.filter((f) => f.completed);
     // Includes checks the time budget never reached, which `failed` doesn't list.
     const unfinished = Object.keys(commands).filter((n) => commands[n] && !passed.includes(n) && !broken.some((f) => f.name === n));
     const run = {
         id: `${stamp}-${slug}`, tier: tier, fix: words.includes('--fix') || undefined, status: 'active', session, created: Date.now(),
-        base: startingPoint(root), baseline: broken.map((f) => f.name), retries: 0, passed: {}, failures: [], awaitingFix: false, stalls: 0, rejected: {},
+        base, snapshot: untouched && snapshot(root, base),
+        exempt: untouched && Object.keys(differing(root, base, untouched)), baseline: broken.map((f) => f.name), retries: 0, passed: {}, failures: [], awaitingFix: false, stalls: 0, rejected: {},
     };
     locked(root, () => {
         for (const old of allRuns(root)) {
@@ -70,6 +74,19 @@ function start(words) {
     else
         console.log('Write contract.md in that folder, then start crewloop-worker.');
 }
+/** Says which files changed since `start` that no part owns. Silent without readable parts. */
+function strays(run) {
+    if (!run.snapshot)
+        return;
+    const parts = [...readParts(root, run.id).values()].flat();
+    if (!parts.length)
+        return;
+    const exempt = new Set(run.exempt);
+    const paths = Object.keys(differing(root, run.base, run.snapshot)).filter((path) => !exempt.has(path) && !covers(parts, path));
+    if (!paths.length)
+        return;
+    return `Changed outside every part:\n${paths.join('\n')}\nRevert these files, or add them to a part in contract.md.`;
+}
 /** Runs the project's checks and records the result. */
 function gate(run, budget) {
     const settings = loadSettings(root);
@@ -77,9 +94,18 @@ function gate(run, budget) {
         console.log('Warning: file ownership is not enforced. contract.md needs lines like "Part 1: src/a.ts, src/api/".');
     }
     const before = fingerprint(root, run.base);
-    const { failure, passed, excused } = runGate(root, settings.commands, budget, run.baseline);
+    if (run.testing)
+        run = update(run, (fresh) => sweepTests(root, fresh));
+    const stray = strays(run);
+    const untouched = run.snapshot && !stray ? snapshot(root, run.base) : undefined;
+    const { failure, passed, excused } = stray
+        ? { failure: stray, passed: [], excused: [] }
+        : runGate(root, settings.commands, budget, run.baseline);
+    const made = untouched ? Object.keys(differing(root, run.base, untouched)) : [];
     const after = fingerprint(root, run.base);
     return update(run, (fresh) => {
+        if (made.length)
+            fresh.exempt = [...new Set([...(fresh.exempt ?? []), ...made])];
         // Once a check passes, breaking it again is this run's doing.
         fresh.baseline = fresh.baseline?.filter((name) => !passed.includes(name));
         if (excused.length) {

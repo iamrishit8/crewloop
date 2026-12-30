@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- File ownership now checks what changed, so shell edits are caught: a gate fails on files outside every part, and a tester that changes source is sent back (Git projects). It cannot catch a worker editing another worker's part, a change reverted before the check, or git-ignored files. Run `update` to get it.
+- Fixed: a solo run could repeat a failing proof without ever escalating, an ignored second review overwrote the notes, a checkbox `Part` line was skipped, and an over-long path in a `Part` line crashed.
 - Solo tier: your own session writes the code, then the gate and one independent reviewer check it. No workers or tester. Run `update` to get it.
 - File ownership: a `Part` line that can't be read now turns enforcement off with a warning instead of being skipped, and an existing folder no longer needs a trailing slash.
 - File ownership: a hook denies workers edits outside their part of the contract, the tester edits to anything but test files, and Crewloop agents edits under `.crewloop/`. It cannot stop edits made through shell commands, and a worker's part is chosen by its first edit. Run `update` to get the new hook.

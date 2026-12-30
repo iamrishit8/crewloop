@@ -72,6 +72,32 @@ export function fingerprint(root, base) {
     }
     return hash.digest('hex').slice(0, 16);
 }
+const hashOf = (root, path) => createHash('sha256').update(content(root, path)).digest('hex').slice(0, 16);
+/** Unset outside Git. */
+export function snapshot(root, base) {
+    const paths = changed(root, base);
+    return paths && Object.fromEntries(paths.map((path) => [path, hashOf(root, path)]));
+}
+/** Git lists a re-stamped but identical file when `diff.autoRefreshIndex` is off. */
+function asAtBase(root, base, path) {
+    const stat = lstatSync(join(root, path), { throwIfNoEntry: false });
+    if (!stat?.isFile())
+        return false;
+    const [mode, , oid] = git(root, ['ls-tree', base, '--', path])?.split(/\s/) ?? [];
+    const sameMode = process.platform === 'win32' || mode === (stat.mode & 0o100 ? '100755' : '100644');
+    return sameMode && git(root, ['hash-object', '--', path])?.trim() === oid;
+}
+/** The paths that no longer hold what they did at `before`, with what they hold now. */
+export function differing(root, base, before) {
+    const now = changed(root, base);
+    if (!now)
+        return {};
+    // A file put back to how the run started, or deleted, is no longer listed.
+    const paths = [...new Set([...Object.keys(before), ...now])].sort();
+    const from = since(root, base);
+    const moved = ([path, hash]) => (path in before ? before[path] !== hash : !asAtBase(root, from, path));
+    return Object.fromEntries(paths.map((path) => [path, hashOf(root, path)]).filter(moved));
+}
 /** A note goes first, where the tester and evaluator will see it. */
 export function writeDiff(root, target, base, note) {
     const from = since(root, base);

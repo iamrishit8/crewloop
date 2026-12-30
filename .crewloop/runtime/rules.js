@@ -54,7 +54,9 @@ export function fail(run, settings, stage, failures, tree) {
     delete run.passed.test;
     delete run.passed.evaluate;
     // No worker reports a fix in a solo run, so there changed code is what makes a failure new.
-    const repeated = run.tier === 'solo' && tree ? run.failedOn?.[stage]?.tree === tree : run.awaitingFix;
+    // Not for the proof: reaching it again costs another review, so each time counts towards the limit.
+    const byTree = run.tier === 'solo' && tree !== '' && stage !== 'proof';
+    const repeated = byTree ? run.failedOn?.[stage]?.tree === tree : run.awaitingFix;
     if (run.tier === 'solo')
         (run.failedOn ??= {})[stage] = { tree, failures };
     if (repeated)
