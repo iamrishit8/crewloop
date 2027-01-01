@@ -232,6 +232,7 @@ Crewloop works through a list of tasks by itself. A script starts a new `claude 
 Uses Claude allowance, so ask the owner before each benchmark. The first one used up a 5-hour limit.
 
 - [x] Independent code review of the work since 0.1.0
+- [ ] Fix what the review of those fixes left: files the gate flags must not become exempt from the freshness checks, and a gate with unexplained changes must not pass; carry the `dropped` warning when a run moves; autonomous mode in a subfolder must not commit changes outside it; recompute unbuilt parts at `gate` and `status`
 - [ ] Harder benchmark tasks that a plain session sometimes fails, with several runs of each
 - [ ] Compare plain, solo, and the full crew
 - [ ] Tune models, effort, prompts and tier rules from the results
