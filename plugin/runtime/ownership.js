@@ -28,6 +28,8 @@ function entry(raw) {
 /** A line meant to give a worker its files, however it is dressed up. */
 const PART_START = /^[ \t]*(?:#+[ \t]*)?(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\[[ xX]?\][ \t]*)?[*_]*Part[ \t]+\d/i;
 const PART_LINE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?Part[ \t]+(\d+)[ \t]*:(.*)$/i;
+/** A heading with words after the number, such as `## Part 1 criteria`, titles a section. */
+const PART_TITLE = /^[ \t]*#+[ \t]*[*_]*Part[ \t]+(\d+)[*_]*[ \t]+[A-Za-z]/i;
 /**
  * The paths of each `Part <n>: <path>, <path>` line, read afresh each time. Empty, so nothing is
  * enforced, without a contract or if any such line can't be read: a guess could trap a worker.
@@ -47,16 +49,23 @@ export function readParts(root, id) {
             return path;
         }
     };
+    const titled = [];
     for (const line of readFileSync(contract, 'utf8').split(/\r?\n/)) {
         if (!PART_START.test(line))
             continue;
+        const title = PART_TITLE.exec(line)?.[1];
+        if (title) {
+            titled.push(Number(title));
+            continue;
+        }
         const [, number, list = ''] = PART_LINE.exec(line) ?? [];
         const paths = list.split(',').map((p) => p.trim()).filter(Boolean).map(entry);
         if (!paths.length || paths.includes(undefined))
             return new Map();
         parts.set(Number(number), [...(parts.get(Number(number)) ?? []), ...paths.map(folder)]);
     }
-    return parts;
+    // A title for a part with no line of its own may have been meant as that line.
+    return titled.every((n) => parts.has(n)) ? parts : new Map();
 }
 /** `path` is relative to the project, with forward slashes. */
 export const owns = (paths, path) => paths.map(fold).some((own) => (own.endsWith('/') ? fold(path).startsWith(own) : fold(path) === own));
@@ -64,18 +73,28 @@ export const owns = (paths, path) => paths.map(fold).some((own) => (own.endsWith
 export const covers = (paths, path) => owns(paths, path) || paths.some((own) => fold(own).startsWith(`${fold(path)}/`));
 export const isTest = (path) => TEST_FILE.test(fold(path));
 /** Tests belong to no part, so what a tester changed in them joins what the gate accepts. */
-export function acceptTests(root, run, before) {
+export function acceptTests(run, touched) {
     if (!run.snapshot)
         return;
-    for (const [path, hash] of Object.entries(differing(root, run.base, before)))
+    for (const [path, hash] of Object.entries(touched))
         if (isTest(path))
             run.snapshot[path] = hash;
 }
-/** For testers that haven't stopped, such as interrupted ones. Once each, so later edits aren't taken as theirs. */
-export function sweepTests(root, run) {
-    for (const tester of Object.values(run.testing ?? {})) {
-        if (!tester.swept)
-            acceptTests(root, run, tester.files);
+/**
+ * What testers that haven't stopped, such as interrupted ones, changed, by agent ID.
+ * Hashes files, so call it before taking the lock.
+ */
+export function unswept(root, run) {
+    const testers = Object.entries(run.testing ?? {}).filter(([, tester]) => !tester.swept);
+    return Object.fromEntries(testers.map(([id, tester]) => [id, differing(root, run.base, tester.files)]));
+}
+/** Once each, so later edits aren't taken as theirs. */
+export function sweepTests(run, found) {
+    for (const [id, touched] of Object.entries(found)) {
+        const tester = run.testing?.[id];
+        if (!tester || tester.swept)
+            continue;
+        acceptTests(run, touched);
         tester.swept = true;
     }
 }

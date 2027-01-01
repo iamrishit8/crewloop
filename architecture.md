@@ -59,6 +59,8 @@ Part of the npm CLI, not of the installed files. It starts `claude -p` sessions 
 | Files | `src/auto/files.ts` | Task list, state, handoff, controls and lock in `.crewloop/auto/` |
 | Commands | `src/auto/commands.ts` | `plan`, `pause`, `stop`, `cancel`, `status` |
 
+It does not take the session's word for the result. It commits only if the run is not trivial and the tree still has the fingerprint that passed the gate, and stops if the config, runtime or Claude Code settings differ from what was approved. `uninstall`, `update` and `init` refuse while it is alive.
+
 It reads and changes run state through the same `runtime/state.js` as the workflow. Controls are a file the runner polls, so no process has to signal another. `.crewloop/auto/` is never committed.
 
 ## Installed workflow

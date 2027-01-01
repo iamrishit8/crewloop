@@ -34,13 +34,25 @@ function setup() {
     const out = run(['.crewloop/runtime/hook.js'], JSON.stringify({ session_id: SESSION, cwd: root, ...event })).stdout;
     return out ? JSON.parse(out) : undefined;
   };
-  const agent = (name: string, report: unknown, id = name) =>
-    hook({
+  // Claude Code starts an agent before it reports. A test that started it itself keeps that record.
+  const launched = (name: string, id: string) => {
+    let started: { tree?: string } | undefined;
+    try {
+      started = state().started?.[id];
+    } catch {
+      return;
+    }
+    if (started?.tree === undefined) hook({ hook_event_name: 'SubagentStart', agent_type: `crewloop-${name}`, agent_id: id });
+  };
+  const agent = (name: string, report: unknown, id = name) => {
+    launched(name, id);
+    return hook({
       hook_event_name: 'SubagentStop',
       agent_type: `crewloop-${name}`,
       agent_id: id,
       last_assistant_message: typeof report === 'string' ? report : '```json\n' + JSON.stringify(report) + '\n```',
     });
+  };
   const launch = (name: string, model?: string) =>
     hook({ hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: { subagent_type: `crewloop-${name}`, model } })
       ?.hookSpecificOutput.permissionDecisionReason as string | undefined;
@@ -790,7 +802,7 @@ test('a file changed by any means outside every part fails the gate, as one retr
   t.write('src/New.js');
   rmSync(join(t.root, 'check.cjs'));
   const out = t.cli('gate');
-  expect(out).toContain('Changed outside every part:\ncheck.cjs\nsrc/New.js\nRevert these files, or add them to a part');
+  expect(out).toContain('Changed outside every part:\ncheck.cjs\nsrc/New.js\nAdd them to a part in contract.md, or ask the user before undoing anything. Never use git checkout or git restore');
   // The checks didn't run, or the missing script would have failed them.
   expect(out).not.toContain('test failed');
   t.cli('gate');
@@ -834,7 +846,7 @@ test('a tester that changes source by any means is sent back, even if it passed'
   t.write('code.js', 'export const value = 3;\n');
   t.write('tests/a.test.js');
   t.agent('tester', passing);
-  expect(t.state()).toMatchObject({ retries: 1, failures: ['tester changed source files: code.js; revert them'] });
+  expect(t.state()).toMatchObject({ retries: 1, failures: [expect.stringMatching(/^tester changed source files: code\.js\. Ask the user before undoing anything, and never use git checkout or git restore/)] });
   expect(t.state().passed.test).toBeUndefined();
 });
 
@@ -892,7 +904,7 @@ test.each(['is interrupted', 'sends unreadable reports'])("a tester that %s stil
   t.write('tests/a.test.js');
   if (how === 'sends unreadable reports') expect(t.agent('tester', 'all good').decision).toBe('block');
   t.write('other.js');
-  expect(t.cli('gate')).toContain('outside every part:\nother.js\nRevert');
+  expect(t.cli('gate')).toContain('outside every part:\nother.js\nAdd them to a part');
   rmSync(join(t.root, 'other.js'));
   expect(t.cli('gate')).toContain('Gate passed');
   // Once taken, a later edit is no longer the tester's.
@@ -1029,7 +1041,7 @@ test("a tester that changed source keeps its own serious failures, naming at mos
   for (let i = 10; i < 22; i++) t.write(`src/f${i}.js`);
   t.agent('tester', { verdict: 'fail', failures: ['rounding is wrong', { problem: 'typo', severity: 'minor' }] });
   const [changed, ...own] = t.state().failures;
-  expect(changed).toContain('src/f19.js and 2 more; revert them');
+  expect(changed).toContain('src/f19.js and 2 more. Ask the user before undoing anything');
   expect(changed).not.toContain('src/f20.js');
   expect(own).toEqual(['rounding is wrong']);
 });
@@ -1254,4 +1266,229 @@ test.each(['blocked', 'unread'])('gate says a held %s warning before the next st
   expect(prompt(t)).toBeUndefined();
   expect(t.state().handoff).toMatchObject({ [kind]: true, held: true });
   expect(t.cli('gate')).toMatch(kind === 'blocked' ? /reported it was blocked[\s\S]*Start crewloop/ : /couldn't be read[\s\S]*Start crewloop/);
+});
+
+// What an independent review found.
+
+const report = (t: ReturnType<typeof setup>, name: string, id: string, body: unknown) =>
+  t.hook({
+    hook_event_name: 'SubagentStop',
+    agent_type: `crewloop-${name}`,
+    agent_id: id,
+    last_assistant_message: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+
+/** A run with a passed gate, waiting for its review. */
+function reviewing() {
+  const t = setup();
+  t.cli('start', 'solo', 'demo');
+  writeFileSync(join(t.root, 'code.js'), 'export const value = 2;\n');
+  t.cli('gate');
+  return t;
+}
+
+test('a review pass does not count for code edited while it ran', () => {
+  const t = reviewing();
+  begin(t, 'e', 'crewloop-evaluator');
+  writeFileSync(join(t.root, 'code.js'), 'export const value = 999;\n');
+  report(t, 'evaluator', 'e', ratings(100));
+  expect(t.state().passed.evaluate).toBeUndefined();
+  expect(prompt(t)).toMatch(/code changed while it ran[\s\S]*cli\.js gate/);
+});
+
+test('a tester pass counts when only its own tests changed', () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  t.work('export const value = 2;\n');
+  t.cli('gate');
+  begin(t, 'x', 'crewloop-tester');
+  mkdirSync(join(t.root, 'tests'));
+  writeFileSync(join(t.root, 'tests/a.test.js'), '// new\n');
+  report(t, 'tester', 'x', passing);
+  expect(t.state().passed.test).toBeDefined();
+});
+
+test('a resumed reviewer cannot pass code it has no record of, but a new one can', () => {
+  const t = reviewing();
+  begin(t, 'e', 'crewloop-evaluator');
+  report(t, 'evaluator', 'e', { ...ratings(40), fixes: ['fix it'] });
+  writeFileSync(join(t.root, 'code.js'), 'export const value = 3;\n');
+  t.cli('gate');
+  report(t, 'evaluator', 'e', ratings(100));
+  expect(t.state().passed.evaluate).toBeUndefined();
+  expect(t.cli('status')).toContain("isn't known which code it started on");
+  begin(t, 'f', 'crewloop-evaluator');
+  report(t, 'evaluator', 'f', ratings(100));
+  expect(t.state().passed.evaluate).toBeDefined();
+});
+
+test('an agent left over from an earlier run is ignored', () => {
+  const t = reviewing();
+  begin(t, 'old', 'crewloop-evaluator');
+  t.cli('start', 'solo', 'next');
+  t.cli('gate');
+  report(t, 'evaluator', 'old', ratings(100));
+  expect(t.state().passed.evaluate).toBeUndefined();
+  expect(prompt(t)).toContain('did not start in this run');
+});
+
+test('a pass is not accepted before the stage it needs', () => {
+  const t = setup();
+  t.cli('start', 'solo', 'demo');
+  writeFileSync(join(t.root, 'code.js'), 'export const value = 2;\n');
+  begin(t, 'e', 'crewloop-evaluator');
+  report(t, 'evaluator', 'e', ratings(100));
+  expect(t.state().passed.evaluate).toBeUndefined();
+});
+
+test('a gate does not carry a review pass onto code changed while it ran', () => {
+  const t = setup();
+  const path = join(t.root, '.crewloop/config.json');
+  const config = JSON.parse(readFileSync(path, 'utf8'));
+  // Stands in for an edit made while the checks run.
+  const poke = "node -e \"const fs=require('fs');if(fs.existsSync('.crewloop/poke'))fs.appendFileSync('code.js','//x')\"";
+  writeFileSync(path, JSON.stringify({ ...config, commands: { ...config.commands, poke } }));
+  commit(t.root);
+  t.cli('start', 'solo', 'demo');
+  writeFileSync(join(t.root, 'code.js'), 'export const value = 2;\n');
+  t.cli('gate');
+  t.agent('evaluator', ratings(100));
+  writeFileSync(join(t.root, '.crewloop/poke'), '');
+  const out = t.cli('finish');
+  expect(out).toContain('Changed while the checks ran: code.js');
+  expect(out).not.toContain('Run complete');
+});
+
+test.each(['status', 'resume', 'cancel'])('%s reaches a paused run from another chat and says which', (command) => {
+  const t = setup();
+  t.cli('start', 'full', 'demo');
+  t.cli('pause');
+  const { id } = t.state();
+  const out = spawnSync(process.execPath, ['.crewloop/runtime/cli.js', command], {
+    cwd: t.root,
+    encoding: 'utf8',
+    env: { ...process.env, CLAUDE_PROJECT_DIR: t.root, CLAUDE_CODE_SESSION_ID: 'session-2' },
+  }).stdout;
+  expect(out).toContain(`run ${id}, started in another chat.`);
+  expect(t.state().status).toBe({ status: 'paused', resume: 'active', cancel: 'cancelled' }[command]);
+});
+
+function parted() {
+  const t = setup();
+  t.cli('start', 'full', 'demo');
+  writeFileSync(join(t.root, '.crewloop/runs', t.state().id, 'contract.md'), 'Part 1: code.js\nPart 2: other.js\n');
+  const edit = (id: string, file: string) => {
+    t.hook({ hook_event_name: 'PreToolUse', tool_name: 'Edit', agent_type: 'crewloop-worker', agent_id: id, tool_input: { file_path: join(t.root, file) } });
+    writeFileSync(join(t.root, file), 'export const value = 2;\n');
+  };
+  return { ...t, edit };
+}
+
+test('every part needs a worker, and a blocked one holds the build back', () => {
+  const t = parted();
+  begin(t, 'a');
+  begin(t, 'b');
+  report(t, 'worker', 'b', 'STATUS: blocked');
+  t.edit('a', 'code.js');
+  report(t, 'worker', 'a', 'STATUS: done');
+  expect(t.state().passed.build).toBeUndefined();
+  expect(t.cli('gate')).toContain('still blocked. Start crewloop-worker');
+  begin(t, 'c');
+  t.edit('c', 'other.js');
+  report(t, 'worker', 'c', 'STATUS: done');
+  expect(t.state().passed.build).toBeDefined();
+});
+
+test('names the part no worker built, and a fix round can still pass', () => {
+  const t = parted();
+  begin(t, 'a');
+  t.edit('a', 'code.js');
+  report(t, 'worker', 'a', 'STATUS: done');
+  expect(prompt(t)).toContain('No worker has reported done for Part 2');
+  begin(t, 'b');
+  t.edit('b', 'other.js');
+  report(t, 'worker', 'b', 'STATUS: done');
+  t.cli('gate');
+  t.agent('tester', { verdict: 'fail', failures: ['wrong'] });
+  // Resumed, so it has no new start.
+  report(t, 'worker', 'a', 'STATUS: blocked');
+  expect(t.state().passed.build).toBeUndefined();
+  report(t, 'worker', 'a', 'STATUS: done');
+  expect(t.state()).toMatchObject({ awaitingFix: false, passed: { build: expect.any(String) } });
+});
+
+test('a further edit to a changed file in a nested repository changes the fingerprint', () => {
+  const root = project({ 'code.js': GOOD });
+  const nested = join(root, 'm');
+  mkdirSync(nested);
+  writeFileSync(join(nested, 'n'), 'inside\n');
+  git(nested, 'init', '-q');
+  commit(nested);
+  git(root, 'init', '-q');
+  commit(root);
+  const base = startingPoint(root);
+  for (const file of ['n', 'new']) {
+    writeFileSync(join(nested, file), 'one\n');
+    const once = fingerprint(root, base);
+    writeFileSync(join(nested, file), 'two\n');
+    expect(fingerprint(root, base)).not.toBe(once);
+  }
+});
+
+test('waits out a lock left behind', () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  mkdirSync(join(t.root, '.crewloop/runs/.lock'));
+  expect(t.cli('pause')).toContain('Paused');
+}, 60_000);
+
+test('a resumed run is found although this chat has a newer closed one', () => {
+  const t = setup();
+  t.cli('start', 'small', 'demo');
+  t.cli('pause');
+  const { id } = t.state();
+  const other = (...args: string[]) =>
+    spawnSync(process.execPath, ['.crewloop/runtime/cli.js', ...args], {
+      cwd: t.root,
+      encoding: 'utf8',
+      env: { ...process.env, CLAUDE_PROJECT_DIR: t.root, CLAUDE_CODE_SESSION_ID: 'session-2' },
+    }).stdout;
+  // Runs are ordered by the time they were made.
+  other('start', 'small', 'later');
+  other('cancel');
+  expect(other('resume')).toContain(`Resuming run ${id}`);
+  expect(other('status')).toContain(`${id}: active`);
+  expect(other('pause')).toContain('Paused');
+});
+
+test('files the checks write do not make a review stale', () => {
+  const t = reviewing();
+  begin(t, 'e', 'crewloop-evaluator');
+  const file = join(t.root, '.crewloop/runs', t.state().id, 'state.json');
+  writeFileSync(file, JSON.stringify({ ...t.state(), exempt: ['report.txt'] }));
+  writeFileSync(join(t.root, 'report.txt'), 'written by a check\n');
+  report(t, 'evaluator', 'e', ratings(100));
+  expect(t.state().passed.evaluate).toBeDefined();
+});
+
+test('without Git, a resumed reviewer is told why its pass does not count', () => {
+  const t = reviewing();
+  rmSync(join(t.root, '.git'), { recursive: true, force: true });
+  t.cli('start', 'solo', 'again');
+  t.cli('gate');
+  begin(t, 'e', 'crewloop-evaluator');
+  report(t, 'evaluator', 'e', { ...ratings(40), fixes: ['fix it'] });
+  t.cli('gate');
+  report(t, 'evaluator', 'e', ratings(100));
+  expect(t.cli('status')).toContain("isn't known which code it started on");
+});
+
+test('a section heading about a part does not switch ownership off', () => {
+  const t = owned('## Part 1 criteria: runtime\n\nPart 1: code.js\n');
+  expect(t.worker('other.js')).toContain('outside your part');
+});
+
+test('a heading for a part with no line of its own still switches ownership off', () => {
+  const t = owned('Part 1: code.js\n## Part 2 files: docs/\n');
+  expect(t.worker('other.js')).toBeUndefined();
 });

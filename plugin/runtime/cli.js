@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { BUDGET, differing, fingerprint, runChecks, runGate, snapshot, startingPoint, writeDiff } from './checks.js';
 import { agentName, CLI, PLUGIN, projectRoot, setUp } from './host.js';
 import { addDecision, addLesson } from './memory.js';
-import { covers, readParts, sweepTests } from './ownership.js';
+import { covers, readParts, sweepTests, unswept } from './ownership.js';
 import { prove } from './proof.js';
 import { fail, missing, nextStep, warnings } from './rules.js';
 import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, save } from './state.js';
@@ -22,6 +22,18 @@ function open() {
 function stop(message) {
     console.log(message);
     process.exit(1);
+}
+/** This chat's open run, or else the newest paused one of any chat, which status, resume and cancel act on. */
+function reach(doing) {
+    const own = currentRun(root, session);
+    if (own && isOpen(own))
+        return own;
+    const paused = allRuns(root).find((r) => r.status === 'paused');
+    if (!paused)
+        return open();
+    if (paused.session !== session)
+        console.log(`${doing} run ${paused.id}, started in another chat.`);
+    return paused;
 }
 function update(run, change) {
     return locked(root, () => {
@@ -49,13 +61,7 @@ const next = (run) => console.log(nextStep(run, loadSettings(root), fingerprint(
 /** The next step, unless the run has just gone over its token budget. */
 const budgeted = (run) => next(checkBudget(root, run, loadSettings(root)));
 function resume() {
-    let run = currentRun(root, session);
-    // A run its budget paused may be resumed from another chat.
-    if (!run || !isOpen(run)) {
-        run = allRuns(root).find((r) => r.status === 'paused' && r.overBudget) ?? open();
-        if (run.session !== session)
-            console.log(`Resuming run ${run.id}, started in another chat.`);
-    }
+    const run = reach('Resuming');
     const budget = budgetOf(loadSettings(root));
     next(update(run, (fresh) => {
         if (session && fresh.session && fresh.session !== session) {
@@ -128,7 +134,7 @@ function strays(run) {
     const paths = Object.keys(differing(root, run.base, run.snapshot)).filter((path) => !exempt.has(path) && !covers(parts, path));
     if (!paths.length)
         return;
-    return `Changed outside every part:\n${paths.join('\n')}\nRevert these files, or add them to a part in contract.md.`;
+    return `Changed outside every part:\n${paths.join('\n')}\nAdd them to a part in contract.md, or ask the user before undoing anything. Never use git checkout or git restore: they destroy uncommitted work.`;
 }
 /** Runs the project's checks and records the result. */
 function gate(run, budget) {
@@ -137,10 +143,12 @@ function gate(run, budget) {
         console.log('Warning: file ownership is not enforced. contract.md needs lines like "Part 1: src/a.ts, src/api/".');
     }
     const before = fingerprint(root, run.base);
-    if (run.testing)
-        run = update(run, (fresh) => sweepTests(root, fresh));
+    if (run.testing) {
+        const late = unswept(root, run);
+        run = update(run, (fresh) => sweepTests(fresh, late));
+    }
     const stray = strays(run);
-    const untouched = run.snapshot && !stray ? snapshot(root, run.base) : undefined;
+    const untouched = snapshot(root, run.base);
     const { failure, passed, excused } = stray
         ? { failure: stray, passed: [], excused: [] }
         : runGate(root, settings.commands, budget, run.baseline);
@@ -149,6 +157,8 @@ function gate(run, budget) {
     return update(run, (fresh) => {
         // Workers are done by now, so an interrupted one can't hold back later steps.
         delete fresh.working;
+        // Files the checks are known to write. Anything else that changed meanwhile may be an edit.
+        const unknown = made.filter((path) => !fresh.exempt?.includes(path));
         if (made.length)
             fresh.exempt = [...new Set([...(fresh.exempt ?? []), ...made])];
         // Once a check passes, breaking it again is this run's doing.
@@ -157,13 +167,17 @@ function gate(run, budget) {
             console.log(`Still failing, as before this run: ${excused.join(', ')}. If the task was to fix that, it isn't fixed.`);
         }
         // Checks may write files of their own; that doesn't undo stages that already passed or failed.
-        for (const stage of ['test', 'evaluate']) {
-            if (before && fresh.passed[stage] === before)
+        const held = ['test', 'evaluate'].filter((stage) => before && fresh.passed[stage] === before);
+        if (!unknown.length) {
+            for (const stage of held)
                 fresh.passed[stage] = after;
+            const reviewed = fresh.failedOn?.evaluate;
+            if (before && reviewed?.tree === before)
+                reviewed.tree = after;
         }
-        const reviewed = fresh.failedOn?.evaluate;
-        if (before && reviewed?.tree === before)
-            reviewed.tree = after;
+        else if (held.length && before !== after) {
+            console.log(`Changed while the checks ran: ${unknown.join(', ')}. The earlier ${held.join(' and ')} pass no longer counts. If your checks write these, add them to .gitignore.`);
+        }
         if (failure) {
             console.log(failure);
             fail(fresh, settings, 'gate', [failure], before);
@@ -295,7 +309,7 @@ const commands = {
                 heard(last);
             }
         }
-        const run = open();
+        const run = reach('Showing');
         console.log(summary(run));
         process.stdout.write(warnings(run));
         next(run);
@@ -305,7 +319,7 @@ const commands = {
     },
     pause: () => next(update(open(), (r) => void (r.status = 'paused'))),
     resume,
-    cancel: () => next(update(open(), (r) => void (r.status = 'cancelled'))),
+    cancel: () => next(update(reach('Cancelling'), (r) => void (r.status = 'cancelled'))),
 };
 const handler = commands[command ?? ''];
 if (!handler)

@@ -87,14 +87,24 @@ if (does.worker) {
   hook({ hook_event_name: 'SubagentStop', last_assistant_message: 'STATUS: done' });
 }
 if (does.hang) await sleep(20000);
-if (does.finish) cli('finish');
+if (does.finish) {
+  // A solo run needs the gate and one review first.
+  cli('gate');
+  const review = { agent_type: 'crewloop-evaluator', agent_id: 'e' };
+  hook({ hook_event_name: 'SubagentStart', ...review });
+  hook({ hook_event_name: 'SubagentStop', ...review, last_assistant_message: JSON.stringify(
+    { criteria: 100, correctness: 100, quality: 100, security: 100, unmet: [], critical: [], fixes: [] }) });
+  cli('finish');
+}
+// Anything done after the run finished, such as writing a file or changing a setting.
+for (const [path, text] of Object.entries(does.after ?? {})) writeFileSync(path, text);
 if (does.cancel) writeFileSync('.crewloop/auto/control', 'cancel');
 if (!does.early) usage();
 emit({ type: 'result', result: 'Worked.\\nHANDOFF: note ' + count + (prompt.includes('cli.js status') ? ' continued' : ''),
   modelUsage: { m: { contextWindow: does.window ?? 200000 } } });
 `;
 
-const DONE = { start: 'trivial', finish: true };
+const DONE = { start: 'solo', finish: true };
 
 function git(cwd: string, ...args: string[]) {
   return spawnSync('git', args, { cwd, encoding: 'utf8' }).stdout.trim();
@@ -207,7 +217,7 @@ test('nothing runs without approval, and a task cannot add arguments or commands
 });
 
 test('past the context limit, the same task and Crewloop run continue in a new session', () => {
-  const full = { start: 'trivial', context: 80_000, hang: true };
+  const full = { start: 'solo', context: 80_000, hang: true };
   const t = setup([full, { finish: true }], ['one']);
   const { out, code } = auto(t, 'run', '--yes');
   expect(code, out).toBe(0);
@@ -220,7 +230,7 @@ test('past the context limit, the same task and Crewloop run continue in a new s
 });
 
 test('a second runner is refused while one is alive', async () => {
-  const t = setup([{ start: 'trivial', ready: true, hang: true }], ['one']);
+  const t = setup([{ start: 'solo', ready: true, hang: true }], ['one']);
   await t.during(() => {
     expect(auto(t, 'run', '--yes').out).toContain('already working');
     auto(t, 'cancel');
@@ -228,7 +238,7 @@ test('a second runner is refused while one is alive', async () => {
 });
 
 test('pause ends the session once the step is over, then resume finishes it', async () => {
-  const t = setup([{ start: 'trivial', worker: true, ready: true, hang: true }, { finish: true }], ['one']);
+  const t = setup([{ start: 'solo', worker: true, ready: true, hang: true }, { finish: true }], ['one']);
   const out = await t.during(() => auto(t, 'pause'));
   expect(existsSync(join(t.stub, 'worker-finished')), out).toBe(true);
   expect(t.state()).toMatchObject({ status: 'paused', current: { task: 'one' } });
@@ -253,7 +263,7 @@ test('stop ends after the current task, and resume does the rest', async () => {
 });
 
 test('cancel ends the session at once and drops the run', async () => {
-  const t = setup([{ start: 'trivial', ready: true, hang: true }], ['one']);
+  const t = setup([{ start: 'solo', ready: true, hang: true }], ['one']);
   const began = Date.now();
   await t.during(() => auto(t, 'cancel'));
   expect(Date.now() - began).toBeLessThan(15_000);
@@ -264,7 +274,7 @@ test('cancel ends the session at once and drops the run', async () => {
 });
 
 test('a task whose run is not done gets one retry, and is never ticked or committed', () => {
-  const t = setup([{ start: 'trivial' }], ['one', 'two']);
+  const t = setup([{ start: 'solo' }], ['one', 'two']);
   const { out, code } = auto(t, 'run', '--yes');
   expect(code, out).toBe(1);
   expect(t.sessions()).toHaveLength(2);
@@ -277,7 +287,7 @@ test('a task whose run is not done gets one retry, and is never ticked or commit
 });
 
 test('a second run started for the same task does not count', () => {
-  const t = setup([{ start: 'trivial' }, { start: 'trivial', again: true, finish: true }], ['one']);
+  const t = setup([{ start: 'solo' }, { start: 'solo', again: true, finish: true }], ['one']);
   expect(auto(t, 'run', '--yes').out).toContain('did not finish');
   expect(t.commits()).toEqual([]);
 });
@@ -296,7 +306,7 @@ test('stops at the task limit', () => {
 });
 
 test('stops at the sessions allowed for one task', () => {
-  const t = setup([{ start: 'trivial', context: 80_000, hang: true }, { context: 80_000, hang: true }], ['one'], {
+  const t = setup([{ start: 'solo', context: 80_000, hang: true }, { context: 80_000, hang: true }], ['one'], {
     maxSessionsPerTask: 2,
   });
   expect(auto(t, 'run', '--yes').out).toContain('used all 2 sessions');
@@ -310,7 +320,7 @@ test('ends a session that runs past its time', () => {
 });
 
 test('at the usage limit, waits for the reset and continues', () => {
-  const limited = { start: 'trivial', early: true, usage: { five: 0.85, resetsIn: 3 }, hang: true };
+  const limited = { start: 'solo', early: true, usage: { five: 0.85, resetsIn: 3 }, hang: true };
   const t = setup([limited, { finish: true }, DONE], ['one', 'two']);
   const { out, code } = auto(t, 'run', '--yes');
   expect(code, out).toBe(0);
@@ -370,6 +380,8 @@ test('judges usage', () => {
   expect(judgeUsage({ ...five, fiveHour: 0.79 }, 80)).toBeUndefined();
   expect(judgeUsage({ ...five, fiveHour: 0.8 }, 80)).toEqual({ until: later });
   expect(judgeUsage({ ...five, status: 'rejected' }, 80)).toEqual({ until: later });
+  expect(judgeUsage({ ...five, status: 'allowed_warning', fiveHour: 0.5 }, 80)).toBeUndefined();
+  expect(judgeUsage({ ...five, status: 'allowed_warning', fiveHour: 0.8 }, 80)).toEqual({ until: later });
   expect(judgeUsage({ ...five, resetsAt: undefined, fiveHour: 1 }, 80)).toHaveProperty('stop');
   expect(judgeUsage(undefined, 80)).toBeUndefined();
 });
@@ -389,7 +401,7 @@ test.each([
 
 // Windows has no SIGHUP to send.
 test.skipIf(process.platform === 'win32')('closing the terminal ends the session with the runner', async () => {
-  const t = setup([{ start: 'trivial', ready: true, hang: true }], ['one']);
+  const t = setup([{ start: 'solo', ready: true, hang: true }], ['one']);
   const source = readFileSync(join(t.stub, 'claude.mjs'), 'utf8');
   writeFileSync(join(t.stub, 'claude.mjs'), source.replace('if (does.ready) {', "if (does.ready) {\n  writeFileSync(join(here, 'pid'), String(process.pid));"));
   const env = { ...process.env, CLAUDE_BIN: join(t.stub, 'claude.mjs'), CLAUDE_PROJECT_DIR: t.root };
@@ -409,7 +421,7 @@ test.skipIf(process.platform === 'win32')('closing the terminal ends the session
 });
 
 test('a run that escalated is not revived and committed', () => {
-  const t = setup([{ start: 'trivial', escalate: true }, { finish: true }], ['one']);
+  const t = setup([{ start: 'solo', escalate: true }, { finish: true }], ['one']);
   const source = readFileSync(join(t.stub, 'claude.mjs'), 'utf8');
   const escalate = `if (does.escalate) {
   const { readdirSync } = await import('node:fs');
@@ -426,7 +438,7 @@ test('a run that escalated is not revived and committed', () => {
 
 // Windows runners end with `taskkill`, and the test relies on signals.
 test.skipIf(process.platform === 'win32')('a session outliving a killed runner is ended, and its run resumed', async () => {
-  const t = setup([{ start: 'trivial', ready: true, hang: true }, { finish: true }, { ...DONE, again: true }], ['one', 'one']);
+  const t = setup([{ start: 'solo', ready: true, hang: true }, { finish: true }, { ...DONE, again: true }], ['one', 'one']);
   const env = { ...process.env, CLAUDE_BIN: join(t.stub, 'claude.mjs'), CLAUDE_PROJECT_DIR: t.root };
   const child = spawn(process.execPath, [resolve('dist/bin.js'), 'auto', 'run', '--yes'], { cwd: t.root, env, stdio: 'ignore' });
   for (let i = 0; i < 400 && !existsSync(join(t.stub, 'ready')); i++) await new Promise((done) => setTimeout(done, 50));
@@ -451,7 +463,7 @@ test('a control file that cannot be read lifts no limit and leaves no lock', () 
 });
 
 test('an approved resume allows a run over its token budget one more', () => {
-  const t = setup([{ start: 'trivial', spend: 5000, worker: true }, { finish: true }], ['one']);
+  const t = setup([{ start: 'solo', spend: 5000, worker: true }, { finish: true }], ['one']);
   const path = join(t.root, '.crewloop/config.json');
   writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), tokenBudget: 1000 }));
   git(t.root, 'commit', '-qam', 'budget');
@@ -472,7 +484,7 @@ test('cancel as a task finishes leaves its run done', () => {
 });
 
 test.each(['done', 'escalated'])('cancelling a stopped list leaves a %s run as it is', (status) => {
-  const t = setup([{ start: 'trivial' }], ['one']);
+  const t = setup([{ start: 'solo' }], ['one']);
   auto(t, 'run', '--yes');
   const file = join(t.root, '.crewloop/runs', t.runs()[0].id, 'state.json');
   writeFileSync(file, JSON.stringify({ ...t.runs()[0], status }));
@@ -519,7 +531,7 @@ test.skipIf(process.platform === 'win32')('a group whose leader is gone is repor
 });
 
 test('a list cancelled during the approval prompt stays cancelled', async () => {
-  const t = setup([{ start: 'trivial' }], ['one']);
+  const t = setup([{ start: 'solo' }], ['one']);
   auto(t, 'run', '--yes');
   const tty = [process.stdin.isTTY, process.stdout.isTTY] as const;
   process.stdin.isTTY = process.stdout.isTTY = true;
@@ -559,4 +571,121 @@ test('stops when the branch has changed, without committing there', () => {
   expect(auto(t, 'run', '--yes').out).toContain('the branch is no longer');
   expect(t.commits()).toEqual([]);
   expect(auto(t, 'resume', '--yes').out).toContain('Switch to it first');
+});
+
+test.each(['check.cjs', 'leak.env'])('what changes in %s after the run passed is not committed', (path) => {
+  const t = setup([{ ...DONE, after: { [path]: 'process.exit(1)\n' } }], ['one']);
+  const { out, code } = auto(t, 'run', '--yes');
+  expect(code, out).toBe(1);
+  expect(out).toContain('changed after run');
+  expect(t.commits()).toEqual([]);
+  expect(t.tasksNow()).toContain('- [ ] one');
+  expect(auto(t, 'resume', '--yes').out).toContain('changed after run');
+  expect(t.commits()).toEqual([]);
+});
+
+test('a refused run whose changes are gone is left, and the task is done again', () => {
+  const t = setup([{ ...DONE, after: { 'leak.env': 'x' } }, { ...DONE, again: true }], ['one']);
+  auto(t, 'run', '--yes');
+  rmSync(join(t.root, 'leak.env'));
+  rmSync(join(t.root, 'change-1.txt'));
+  const resumed = auto(t, 'resume', '--yes');
+  expect(resumed.code, resumed.out).toBe(0);
+  expect(t.commits()).toEqual(['feat: one']);
+});
+
+test('resume after a failed commit does not commit what changed since', () => {
+  const t = setup([DONE], ['one']);
+  const hook = join(t.root, '.git/hooks/pre-commit');
+  writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  auto(t, 'run', '--yes');
+  rmSync(hook);
+  writeFileSync(join(t.root, 'later.txt'), 'x');
+  expect(auto(t, 'resume', '--yes').out).toContain('changed after run');
+  expect(t.commits()).toEqual([]);
+});
+
+test('a trivial run does not finish a task, but the task can be done again', () => {
+  const t = setup([{ start: 'trivial', finish: true }, { ...DONE, again: true }], ['one']);
+  const { out, code } = auto(t, 'run', '--yes');
+  expect(code, out).toBe(1);
+  expect(out).toContain('trivial tier');
+  expect(t.prompts()[0]).toContain('never its trivial tier');
+  expect(t.commits()).toEqual([]);
+  expect(auto(t, 'resume', '--yes').out).toContain('trivial tier');
+  expect(t.commits()).toEqual([]);
+
+  rmSync(join(t.root, 'change-1.txt'));
+  const resumed = auto(t, 'resume', '--yes');
+  expect(resumed.code, resumed.out).toBe(0);
+  expect(t.commits()).toEqual(['feat: one']);
+});
+
+test.each([
+  '.crewloop/config.json',
+  '.crewloop/runtime/extra.js',
+  '.claude/settings.json',
+  '.claude/settings.local.json',
+])('a session that changes %s stops the list, until a resume accepts it', (path) => {
+  const t = setup([DONE], ['one', 'two']);
+  // Still valid, and different from what was approved.
+  const now = existsSync(join(t.root, path)) ? readFileSync(join(t.root, path), 'utf8') : '{}';
+  const source = readFileSync(join(t.stub, 'claude.mjs'), 'utf8');
+  writeFileSync(join(t.stub, 'plan.json'), JSON.stringify([{ ...DONE, edit: [path, `${now}\n`] }, DONE]));
+  writeFileSync(
+    join(t.stub, 'claude.mjs'),
+    source.replace('if (does.finish) {', 'if (does.edit) writeFileSync(...does.edit);\nif (does.finish) {'),
+  );
+
+  const { out, code } = auto(t, 'run', '--yes');
+  expect(code, out).toBe(1);
+  expect(out).toContain('changed since approval');
+  expect(out).toContain(path.includes('runtime') ? '.crewloop/runtime/' : path);
+  expect(t.sessions()).toHaveLength(1);
+  expect(t.commits()).toEqual([]);
+
+  const resumed = auto(t, 'resume', '--yes');
+  expect(resumed.code, resumed.out).toBe(0);
+  expect(resumed.out).toContain('Changed since the last approval');
+  expect(t.commits()).toEqual(['feat: two', 'feat: one']);
+});
+
+test('settings changed by a session stop the next one too', () => {
+  const t = setup([{ start: 'solo', after: { '.claude/settings.local.json': '{}' } }, DONE], ['one']);
+  expect(auto(t, 'run', '--yes').out).toContain('changed since approval');
+  expect(t.sessions()).toHaveLength(1);
+});
+
+test('a usage warning is not the limit', () => {
+  const t = setup([{ ...DONE, usage: { status: 'allowed_warning', five: 0.5, resetsIn: 30_000 } }, DONE], ['one', 'two']);
+  const { out, code } = auto(t, 'run', '--yes');
+  expect(code, out).toBe(0);
+  expect(out).not.toContain('Waiting until');
+  expect(t.commits()).toEqual(['feat: two', 'feat: one']);
+});
+
+test('uninstall, update and init refuse while a runner is alive', async () => {
+  const t = setup([{ start: 'solo', ready: true, hang: true }], ['one']);
+  await t.during(() => {
+    for (const command of [['uninstall', '--yes'], ['update'], ['init', '--yes']]) {
+      const { out, code } = t.cli(...command);
+      expect(code, out).toBe(1);
+      expect(out).toContain('runner is working');
+    }
+    expect(existsSync(join(t.root, '.crewloop/auto/runner.json'))).toBe(true);
+    expect(t.cli('uninstall', '--dry-run').code).toBe(0);
+    auto(t, 'cancel');
+  });
+});
+
+test('a joined check gets a rule for each part, and none that holds a wildcard', () => {
+  const t = setup([DONE], ['one']);
+  const path = join(t.root, '.crewloop/config.json');
+  const commands = { test: 'node check.cjs && node -e "1 && 2"', lint: 'echo src/*.js', typecheck: '' };
+  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), commands }));
+  git(t.root, 'commit', '-qam', 'checks');
+  const { out } = auto(t, 'run', '--yes');
+  expect(out).toContain('No permission rule');
+  const rules = t.sessions()[0]!.filter((arg) => arg.startsWith('Bash('));
+  expect(rules).toEqual(['Bash(node .crewloop/runtime/cli.js *)', 'Bash(node check.cjs)', 'Bash(node -e "1 && 2")']);
 });

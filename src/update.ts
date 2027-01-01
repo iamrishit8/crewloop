@@ -1,5 +1,6 @@
 /** Reapplies the saved config, so a newer Crewloop refreshes what it installed. */
 import * as p from '@clack/prompts';
+import { refuseWhileRunning } from './auto/files.js';
 import { defaultConfig, parseConfig, type Config } from './config.js';
 import { detect } from './detect.js';
 import { report } from './init.js';
@@ -22,6 +23,7 @@ export const planFor = (root: string, config: Config, force?: boolean) =>
   planChanges(root, artifacts(config), force);
 
 export async function update(root: string, options: UpdateOptions): Promise<void> {
+  if (!options.dryRun) refuseWhileRunning(root);
   const config = savedConfig(root);
   p.intro('crewloop update');
   await write(root, planFor(root, config, options.force), options.dryRun);

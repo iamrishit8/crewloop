@@ -231,7 +231,7 @@ Crewloop works through a list of tasks by itself. A script starts a new `claude 
 
 Uses Claude allowance, so ask the owner before each benchmark. The first one used up a 5-hour limit.
 
-- [ ] Independent code review of the work since 0.1.0
+- [x] Independent code review of the work since 0.1.0
 - [ ] Harder benchmark tasks that a plain session sometimes fails, with several runs of each
 - [ ] Compare plain, solo, and the full crew
 - [ ] Tune models, effort, prompts and tier rules from the results

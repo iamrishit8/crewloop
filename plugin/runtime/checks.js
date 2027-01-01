@@ -38,7 +38,10 @@ function content(root, path) {
             if (!existsSync(join(file, '.git')))
                 return 'deleted';
             // A submodule or nested repository: its own state, which committing it here doesn't change.
-            return `repo ${git(file, ['rev-parse', 'HEAD']) ?? ''}${git(file, ['status', '--porcelain']) ?? ''}`;
+            // Each changed file is hashed, as a further edit to one leaves its status the same.
+            const status = git(file, ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--ignore-submodules=none']) ?? '';
+            const dirty = status.split('\0').filter(Boolean).map((line) => `${line}\0${hashOf(file, line.slice(3).replace(/\/$/, ''))}`);
+            return `repo ${git(file, ['rev-parse', 'HEAD']) ?? ''}${dirty.join('\0')}`;
         }
         return Buffer.concat([Buffer.from(stat.mode & 0o100 ? 'executable ' : 'file '), readFileSync(file)]);
     }

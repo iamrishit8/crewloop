@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { differing, fingerprint, snapshot } from './checks.js';
 import { bare, CLI, hasOwnHooks, PLUGIN } from './host.js';
 import { relevantLessons } from './memory.js';
-import { acceptTests, fold, inProject, isTest, owns, readParts, sweepTests } from './ownership.js';
-import { fail, failedReview, holds, judge, missing, nextStep, warnings } from './rules.js';
+import { acceptTests, fold, inProject, isTest, owns, readParts, sweepTests, unswept } from './ownership.js';
+import { fail, failedReview, holds, judge, missing, nextStep, unbuilt, warnings } from './rules.js';
 import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, runsDir, save } from './state.js';
 import { checkBudget } from './tokens.js';
 const MAX_REJECTED = 2;
@@ -116,23 +116,28 @@ function beforeTool(root, event, run) {
     if (run.awaitingFix || !holds(run, needs, tree) || (solo && failedReview(run, tree)))
         deny(`Too early for ${agent}. ${step()}`);
 }
-/** Records who is running and what a tester started with, and gives the agent the lessons that match its task. */
+/** Records who is running, on what code and what a tester started with, and gives the agent the lessons that match its task. */
 function agentStarting(root, event, run) {
     const agent = event.agent_type ?? '';
     const id = event.agent_id ?? agent;
     const found = agent === 'crewloop-tester' ? snapshot(root, run.base) : undefined;
     if (REPORTERS.includes(agent)) {
+        const tree = fingerprint(root, run.base);
+        // Tells a reviewer's stale code from files the checks wrote meanwhile.
+        const files = agent === 'crewloop-evaluator' ? snapshot(root, run.base) : undefined;
+        const late = found ? unswept(root, run) : {};
         change(root, run.id, (fresh) => {
+            (fresh.started ??= {})[id] = { tree, files };
             (fresh.working ??= {})[id] = agent;
             // Whoever started it has moved on from the last step, but hasn't heard the warnings.
-            const { blocked, unread } = fresh.handoff ?? {};
-            if (blocked || unread)
-                fresh.handoff = { blocked, unread, held: true };
+            const { blocked, unread, dropped } = fresh.handoff ?? {};
+            if (blocked || unread || dropped)
+                fresh.handoff = { blocked, unread, dropped, held: true };
             else
                 delete fresh.handoff;
             if (!found)
                 return;
-            sweepTests(root, fresh);
+            sweepTests(fresh, late);
             (fresh.testing ??= {})[id] = { files: found };
         });
     }
@@ -157,6 +162,14 @@ function agentStopped(root, event, run) {
     const file = handback(root, id);
     const report = existsSync(file) ? readFileSync(file, 'utf8') : (event.last_assistant_message ?? '');
     rmSync(file, { force: true });
+    // Such as one left running by an earlier run.
+    const started = run.started?.[id];
+    if (!started) {
+        change(root, run.id, (fresh) => {
+            (fresh.handoff ??= {}).dropped = `A report from a ${agent} that did not start in this run was ignored. Start a new one if its stage is still missing.`;
+        });
+        return;
+    }
     const settings = loadSettings(root);
     let verdict = judge(agent, report, settings);
     // Whatever it edited with, the tester may only have changed tests.
@@ -165,7 +178,7 @@ function agentStopped(root, event, run) {
     const source = Object.keys(touched).filter((path) => !isTest(path) && !run.exempt?.includes(path));
     if (source.length) {
         const more = source.length > NAMED_FILES ? ` and ${source.length - NAMED_FILES} more` : '';
-        const failure = `tester changed source files: ${source.slice(0, NAMED_FILES).join(', ')}${more}; revert them`;
+        const failure = `tester changed source files: ${source.slice(0, NAMED_FILES).join(', ')}${more}. Ask the user before undoing anything, and never use git checkout or git restore: they destroy uncommitted work`;
         verdict = {
             kind: 'fail',
             failures: [failure, ...(verdict.kind === 'fail' ? verdict.failures : [])],
@@ -173,10 +186,12 @@ function agentStopped(root, event, run) {
         };
     }
     const tree = fingerprint(root, run.base);
+    const parts = agent === 'crewloop-worker' ? [...readParts(root, run.id).keys()] : [];
+    const moved = started.files && tree !== started.tree ? Object.keys(differing(root, run.base, started.files)) : undefined;
     const updated = change(root, run.id, (fresh) => {
         // Whether or not the report can be read.
         if (before)
-            acceptTests(root, fresh, before);
+            acceptTests(fresh, touched);
         if (verdict.kind === 'invalid') {
             const times = (fresh.rejected[id] ?? 0) + 1;
             fresh.rejected[id] = times;
@@ -190,6 +205,8 @@ function agentStopped(root, event, run) {
             else {
                 delete fresh.testing?.[id];
                 delete fresh.working?.[id];
+                if (fresh.started?.[id])
+                    fresh.started[id] = {};
                 fresh.handoff = { ...fresh.handoff, unread: true, held: undefined };
             }
             return;
@@ -199,21 +216,60 @@ function agentStopped(root, event, run) {
         delete fresh.handoff.held;
         delete fresh.rejected[id];
         delete fresh.testing?.[id];
+        if (fresh.started?.[id])
+            fresh.started[id] = {};
         fresh.stalls = 0;
-        if (verdict.kind === 'blocked')
+        if (verdict.kind === 'blocked') {
+            if (agent !== 'crewloop-worker')
+                return;
+            (fresh.blocks ??= {})[id] = Object.keys(fresh.started ?? {});
+            if (parts.length) {
+                delete fresh.passed.build;
+                fresh.unbuilt = unbuilt(fresh, parts);
+            }
             return;
+        }
         if (agent === 'crewloop-worker') {
             const lesson = /^\s*LESSON:\s*(.+)$/im.exec(report)?.[1]?.trim();
             // Only a fix after a failure has taught us something.
             if (fresh.retries > 0 && lesson && !/^(none|n\/a|-)\b/i.test(lesson))
                 (fresh.lessons ??= []).push(lesson);
             fresh.awaitingFix = false;
-            fresh.passed = { build: tree };
+            fresh.done = [...new Set([...(fresh.done ?? []), id])];
+            // A block ends when its worker reports done, or a later worker does for the same part.
+            const claims = fresh.claims ?? {};
+            for (const [blocked, earlier] of Object.entries(fresh.blocks ?? {})) {
+                const same = claims[blocked] === undefined || claims[id] === undefined || claims[blocked] === claims[id];
+                if (blocked === id || (!earlier.includes(id) && same))
+                    delete fresh.blocks[blocked];
+            }
+            fresh.unbuilt = unbuilt(fresh, parts);
+            fresh.passed = fresh.unbuilt ? {} : { build: tree };
             return;
         }
         // A solo reviewer's second look at code it failed changes nothing.
         if (agent === 'crewloop-evaluator' && failedReview(fresh, tree))
             return;
+        const tester = agent === 'crewloop-tester';
+        if (verdict.kind === 'pass') {
+            // A pass is for the code the agent started on. A tester's own changes are judged above.
+            // Files the checks write don't make a review stale.
+            const same = tree === started.tree || moved?.every((path) => fresh.exempt?.includes(path));
+            const needs = tester || fresh.tier === 'solo' ? 'gate' : 'test';
+            const why = started.tree === undefined
+                ? "it isn't known which code it started on"
+                : !tester && !same
+                    ? 'the code changed while it ran'
+                    : // A gate run meanwhile moves the earlier stage onto the code as it is now.
+                        !holds(fresh, needs, started.tree) && !((tester || same) && holds(fresh, needs, tree))
+                            ? 'the stage before it has not passed'
+                            : undefined;
+            if (why) {
+                fresh.handoff.dropped = `The ${agent} pass doesn't count: ${why}. Run a new one once the stages before it pass.`;
+                return;
+            }
+        }
+        delete fresh.handoff.dropped;
         (fresh.notes ??= {})[agent === 'crewloop-tester' ? 'test' : 'evaluate'] = verdict.notes ?? [];
         if (verdict.kind === 'fail') {
             fresh.score = verdict.score ?? fresh.score;

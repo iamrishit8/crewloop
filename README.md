@@ -70,10 +70,11 @@ The **gate** is your own commands, run by a script: type-check, lint and test, t
 
 Hooks and scripts, not just prompts:
 
-- A bug fix needs proof: a changed test must fail on the code the run started from (see below).
+- Small runs, and solo and full runs started with `--fix`, need proof: a changed test must fail on the code the run started from. Where that can't be shown, or you skip it, the run finishes and says why (see below).
 - Testing can't start before the gate passes, and evaluation can't start before testing passes. In the solo tier, evaluation needs only the gate, and workers and testers are refused.
 - The score is calculated by code. The default pass mark is 80, and any unmet criterion or critical issue fails.
-- Changing code after a stage passed makes that stage run again (Git projects).
+- Changing code after a stage passed, or while the tester or evaluator runs, makes that stage run again (Git projects).
+- With `Part` lines in the contract, every part needs a worker that reported done, and a blocked worker holds the build back.
 - A run isn't complete until every stage for its tier has passed.
 - After the retry limit, you take over.
 - Only serious failures use a retry. Minor ones, as judged by the tester, are listed at the end as not fixed.

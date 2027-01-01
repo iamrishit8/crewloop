@@ -33,24 +33,32 @@ export function allRuns(root) {
         .sort((a, b) => b.created - a.created);
 }
 export const isOpen = (run) => run.status === 'active' || run.status === 'paused';
-/** The newest run belonging to this chat. Without a session ID, the newest of all. */
+/**
+ * This chat's newest open run, or else its newest. An open one wins, as a run resumed from another
+ * chat may be older than one already closed here. Without a session ID, all runs count.
+ */
 export function currentRun(root, session) {
-    return allRuns(root).find((run) => !session || !run.session || run.session === session);
+    const own = allRuns(root).filter((run) => !session || !run.session || run.session === session);
+    return own.find(isOpen) ?? own[0];
 }
+const STALE_LOCK = 10_000;
 /** Parallel workers finish at the same moment, so updates take a lock. */
 export function locked(root, work) {
     const lock = join(runsDir(root), '.lock');
     mkdirSync(runsDir(root), { recursive: true });
-    for (let attempt = 0;; attempt++) {
+    const began = Date.now();
+    for (;;) {
         try {
             mkdirSync(lock);
             break;
         }
         catch (error) {
-            if (attempt > 200)
+            // Longer than a lock takes to count as left behind.
+            if (Date.now() - began > STALE_LOCK + 5_000)
                 throw error;
             // A crashed process leaves the lock behind.
-            if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs > 10_000)
+            const held = statSync(lock, { throwIfNoEntry: false });
+            if (held && Date.now() - held.mtimeMs > STALE_LOCK)
                 rmSync(lock, { recursive: true, force: true });
             Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
         }

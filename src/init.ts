@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import * as p from '@clack/prompts';
+import { refuseWhileRunning } from './auto/files.js';
 import { defaultConfig, parseConfig, validate, type Config } from './config.js';
 import { detect } from './detect.js';
 import { artifacts } from './templates.js';
@@ -20,6 +21,8 @@ export async function init(root: string, options: InitOptions): Promise<void> {
   if (!options.yes && !(process.stdin.isTTY && process.stdout.isTTY)) {
     throw new Error('No terminal to ask questions in. Use --yes to accept the defaults.');
   }
+
+  if (!options.dryRun) refuseWhileRunning(root);
 
   const detected = detect(root);
   const saved = readInside(root, '.crewloop/config.json');

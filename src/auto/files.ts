@@ -1,5 +1,6 @@
 /** What `crewloop auto` keeps in .crewloop/auto/: the task list, state, handoff, controls and lock. */
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkInside, readInside } from '../writer.js';
 
@@ -24,6 +25,8 @@ export interface State {
   note?: string;
   /** The context window Claude Code last reported. */
   window?: number;
+  /** Hashes of the files in `PINNED`, as they were at the last approval. */
+  pins?: Record<string, string>;
 }
 
 export function write(root: string, path: string, content: string): void {
@@ -154,3 +157,26 @@ export function lockRunner(root: string): () => void {
     }
   }
 }
+
+/** For commands that would replace or remove what a runner is working with. */
+export function refuseWhileRunning(root: string): void {
+  if (runnerAlive(root) === undefined) return;
+  throw new Error(`A crewloop auto runner is working here. Pause or cancel it first: crewloop auto pause. If none is, delete ${LOCK}.`);
+}
+
+/** What decides which checks and hooks run and what a session may do. */
+const PINNED = ['.crewloop/config.json', '.crewloop/runtime/', '.claude/settings.json', '.claude/settings.local.json'];
+
+function digest(path: string): string {
+  const stat = statSync(path, { throwIfNoEntry: false });
+  if (!stat) return 'absent';
+  const hash = createHash('sha256');
+  if (!stat.isDirectory()) hash.update(readFileSync(path));
+  else for (const name of readdirSync(path).sort()) hash.update(`${name}\0${digest(join(path, name))}\0`);
+  return hash.digest('hex').slice(0, 16);
+}
+
+export const pin = (root: string) => Object.fromEntries(PINNED.map((path) => [path, digest(join(root, path))]));
+
+export const repinned = (before: Record<string, string>, now: Record<string, string>) =>
+  PINNED.filter((path) => before[path] !== now[path]);

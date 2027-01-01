@@ -3,8 +3,8 @@
  * remembers what Crewloop wrote, so a file is replaced only if it is still ours.
  */
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import type { Artifact } from './templates.js';
 
 export const MANIFEST = '.crewloop/manifest.json';
@@ -292,13 +292,42 @@ export function readInside(root: string, path: string): string | undefined {
 /** Returns the full path, refusing one that resolves outside the project. */
 export function checkInside(root: string, path: string): string {
   const target = join(root, path);
-  let existing = target;
+  let existing = destination(resolve(target));
   while (!existsSync(existing)) existing = dirname(existing);
-  const offset = relative(realpathSync(root), realpathSync(existing));
+  const offset = relative(realpathSync.native(root), realpathSync.native(existing));
   if (offset === '..' || offset.startsWith('..' + sep) || isAbsolute(offset)) {
     throw new Error(`${path} points outside the project, so Crewloop won't touch it.`);
   }
   return target;
+}
+
+/**
+ * Where a write to `path` would land. Links are followed one part at a time, as one whose target
+ * doesn't exist yet looks absent, and writing through it creates the target.
+ */
+function destination(path: string, from = '', seen = { links: 0 }): string {
+  const top = parse(path).root;
+  let at = top || from;
+  for (const part of path.slice(top.length).split(sep === '/' ? '/' : /[\\/]/)) {
+    if (part === '..') at = dirname(at);
+    else if (part !== '' && part !== '.') {
+      const next = join(at, part);
+      const link = linkTarget(next);
+      if (link === undefined) at = next;
+      // A loop leads nowhere, so nothing can be written through it.
+      else if (++seen.links > 40) throw new Error(`${path} is a loop of links, so Crewloop won't touch it.`);
+      else at = destination(link, at, seen);
+    }
+  }
+  return at;
+}
+
+function linkTarget(path: string): string | undefined {
+  try {
+    return lstatSync(path).isSymbolicLink() ? readlinkSync(path) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function readManifest(root: string): Record<string, string> {

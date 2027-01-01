@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, symlinkSync, writeFileSync } fro
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import type { Artifact } from '../src/templates.js';
-import { applyChanges, planChanges } from '../src/writer.js';
+import { applyChanges, checkInside, planChanges } from '../src/writer.js';
 import { project } from './helpers.js';
 
 const block = (text: string): Artifact => ({
@@ -87,6 +87,27 @@ test.skipIf(process.platform === 'win32')('refuses to write through a link out o
   const root = project();
   symlinkSync(join(outside, 'shared.md'), join(root, 'CLAUDE.md'));
   expect(() => planChanges(root, [block('v1')])).toThrow('outside the project');
+});
+
+test.skipIf(process.platform === 'win32').each([
+  ['a file', 'CLAUDE.md', 'missing.md', 'CLAUDE.md'],
+  ['a folder', '.claude', 'missing', '.claude/settings.json'],
+  ['a parent of the target', 'CLAUDE.md', 'no/such/file.md', 'CLAUDE.md'],
+])('refuses a dangling link out of the project, as %s', (_, link, target, path) => {
+  const outside = project();
+  const root = project();
+  symlinkSync(join(outside, target), join(root, link));
+  expect(() => checkInside(root, path)).toThrow('outside the project');
+});
+
+test.skipIf(process.platform === 'win32')('follows a dangling link as the system would', () => {
+  const outside = project({ 'dir/x': '' });
+  const root = project();
+  symlinkSync(join(outside, 'dir'), join(root, 'out'));
+  symlinkSync('out/../new.md', join(root, 'CLAUDE.md'));
+  expect(() => checkInside(root, 'CLAUDE.md')).toThrow('outside the project');
+  symlinkSync('later.md', join(root, 'inside.md'));
+  expect(() => checkInside(root, 'inside.md')).not.toThrow();
 });
 
 const hooks: Artifact = {

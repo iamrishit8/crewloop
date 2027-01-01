@@ -2,6 +2,7 @@
 import { existsSync, lstatSync, readdirSync, rmdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import * as p from '@clack/prompts';
+import { refuseWhileRunning } from './auto/files.js';
 import { defaultConfig, parseConfig } from './config.js';
 import { artifacts } from './templates.js';
 import { Cancelled, confirmWrite } from './wizard.js';
@@ -22,6 +23,7 @@ export async function uninstall(root: string, options: UninstallOptions): Promis
   if (!options.yes && !options.dryRun && !(process.stdin.isTTY && process.stdout.isTTY)) {
     throw new Error('No terminal to confirm in. Use --yes to remove without asking.');
   }
+  if (!options.dryRun) refuseWhileRunning(root);
   p.intro('crewloop uninstall');
   if (!isInstalled(root)) return p.outro('Crewloop is not set up here. Nothing to remove.');
 

@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import * as p from '@clack/prompts';
+import { fingerprint } from '../runtime/checks.js';
 import { allRuns, isOpen, locked, save, type Run } from '../runtime/state.js';
 import { budgetOf, tokensUsed } from '../runtime/tokens.js';
 import { confirmWrite } from '../wizard.js';
@@ -11,9 +12,11 @@ import {
   clearControl,
   HANDOFF,
   lockRunner,
+  pin,
   readControl,
   readState,
   readTasks,
+  repinned,
   runnerAlive,
   saveState,
   TASKS,
@@ -23,7 +26,7 @@ import {
 } from './files.js';
 import { branch, commit, createBranch, dirty, isRepository, newBranch } from './git.js';
 import { claude, endOrphan, orphanNote, runSession, type Seen, type Usage } from './session.js';
-import { allowedTools, setup, type Setup } from './setup.js';
+import { allowedTools, setup, unruledChecks, type Setup } from './setup.js';
 
 export interface RunOptions {
   yes?: boolean;
@@ -42,8 +45,8 @@ export function judgeUsage(usage: Usage | undefined, limit: number): Verdict {
   const share = limit / 100;
   if (usage.overage) return { stop: 'paid usage beyond your plan is in use' };
   if ((usage.week ?? 0) >= share) return { stop: `the weekly usage limit is at ${limit}% or more` };
-  const allowed = usage.status === undefined || usage.status === 'allowed';
-  if (allowed && (usage.fiveHour ?? 0) < share) return;
+  // A warning, such as `allowed_warning`, is not the limit.
+  if (usage.status !== 'rejected' && (usage.fiveHour ?? 0) < share) return;
   if (usage.resetsAt === undefined) return { stop: 'the usage limit is reached and no reset time is given' };
   // A reading from before the reset says nothing now.
   if (usage.resetsAt <= Date.now()) return;
@@ -76,11 +79,16 @@ export async function run(root: string, options: RunOptions, resume = false): Pr
 
   const name = open?.branch ?? newBranch(root);
   if (open && branch(root) !== name) throw new Error(`This list belongs on branch ${name}. Switch to it first.`);
-  const underWay = taskRun(root, open?.current) !== undefined;
+  const last = taskRun(root, open?.current);
+  // A finished run that can't be committed, with its changes gone, is left and the task done again.
+  const redo = last?.status === 'done' && refusal(root, last) !== undefined && !dirty(root);
+  const underWay = last !== undefined && !redo;
   if (!underWay && dirty(root)) throw new Error('There are uncommitted changes. Commit or set them aside first.');
   claude();
 
-  await approve(prepared, queue, name, underWay && dirty(root), options);
+  const pins = pin(root);
+  const repinnedSince = saved?.pins ? repinned(saved.pins, pins) : [];
+  await approve(prepared, queue, name, underWay && dirty(root), repinnedSince, options);
   // Again, as taking the lock forgets the session of a runner that died during the prompt.
   clearOrphan(root);
   const release = lockRunner(root);
@@ -94,6 +102,11 @@ export async function run(root: string, options: RunOptions, resume = false): Pr
     const state: State = open ?? { status: 'running', branch: name, done: [] };
     // Resuming after a stop is a fresh approval, so the task gets its sessions again.
     if (state.status === 'stopped' && state.current) Object.assign(state.current, { sessions: 0, failures: 0 });
+    if (redo && state.current) {
+      delete state.current.runId;
+      delete state.current.session;
+    }
+    state.pins = pins;
     const tracked = taskRun(root, state.current);
     if (tracked) allowMore(root, prepared, tracked.id);
     state.status = 'running';
@@ -130,8 +143,16 @@ function allowMore(root: string, { config }: Setup, id: string): void {
   });
 }
 
-async function approve(prepared: Setup, queue: string[], name: string, leftovers: boolean, options: RunOptions) {
+async function approve(
+  prepared: Setup,
+  queue: string[],
+  name: string,
+  leftovers: boolean,
+  changed: string[],
+  options: RunOptions,
+) {
   const { auto } = prepared;
+  const unruled = unruledChecks(prepared);
   p.intro('crewloop auto');
   p.note(queue.map((task, i) => `${i + 1}. ${task}`).join('\n'), 'Tasks');
   p.note(
@@ -142,6 +163,8 @@ async function approve(prepared: Setup, queue: string[], name: string, leftovers
       `Limits: ${auto.maxTasks} tasks, ${auto.maxSessionsPerTask} sessions per task, ${auto.sessionMinutes} minutes per session,`,
       `  context ${auto.contextLimit * 100}%, usage ${auto.usageLimit}%`,
       ...(leftovers ? ['Uncommitted changes will be committed with the first task.'] : []),
+      ...(changed.length ? [`Changed since the last approval, and accepted by this one: ${changed.join(', ')}`] : []),
+      ...(unruled.length ? [`No permission rule, as * would match other commands: ${unruled.join('; ')}`] : []),
     ].join('\n'),
     'Unattended run',
   );
@@ -184,6 +207,30 @@ const closed = (run: Run | undefined) => run?.status === 'escalated' || run?.sta
 const gaveUp = (task: string, run: Run) =>
   `"${task}" did not finish: its Crewloop run ${run.id} is ${run.status}, and is not revived. ` +
   'Look at the changes, then drop the list with crewloop auto cancel';
+
+/** Why a finished run doesn't finish its task, if it doesn't. */
+function refusal(root: string, run: Run): string | undefined {
+  if (run.tier === 'trivial') {
+    return (
+      `run ${run.id} is trivial tier, which nobody reviewed, so nothing was committed. Commit or set aside ` +
+      'its changes, then crewloop auto resume does the task again, or drop the list with crewloop auto cancel'
+    );
+  }
+  if (run.passed.gate !== fingerprint(root, run.base)) {
+    return (
+      `the code changed after run ${run.id} passed the gate, so nothing was committed. Set aside the later ` +
+      'changes and run crewloop auto resume, or commit what you want yourself and run crewloop auto cancel'
+    );
+  }
+  return undefined;
+}
+
+/** Says which approved settings have changed since, as a session could loosen its own checks or limits. */
+function tampered(root: string, state: State): string | undefined {
+  const names = repinned(state.pins!, pin(root));
+  if (!names.length) return undefined;
+  return `${names.join(', ')} changed since approval, so nothing more is committed or run. Check it, then crewloop auto resume accepts it`;
+}
 
 function change(root: string, id: string, edit: (run: Run) => void): void {
   locked(root, () => {
@@ -243,11 +290,16 @@ async function drive(root: string, prepared: Setup, state: State, queue: string[
       continue;
     }
 
+    const altered = tampered(root, state);
+    if (altered) return finish(root, state, 'stopped', altered);
+
     const current = (state.current ??= { task: queue[0]!, sessions: 0, failures: 0 });
     const tracked = taskRun(root, current);
     current.runId = tracked?.id;
     if (tracked?.status === 'done') {
       // Done, but the commit didn't happen last time.
+      const refused = refusal(root, tracked);
+      if (refused) return finish(root, state, 'stopped', refused);
       complete(root, state, queue);
       completed++;
       continue;
@@ -300,7 +352,11 @@ async function drive(root: string, prepared: Setup, state: State, queue: string[
     // Also one sent too late for the watcher to see.
     if (result.ended === 'cancel' || readControl(root) === 'cancel') return finish(root, state, 'cancelled');
     if (branch(root) !== state.branch) return finish(root, state, 'stopped', `the branch is no longer ${state.branch}`);
+    const changed = tampered(root, state);
+    if (changed) return finish(root, state, 'stopped', changed);
     if (found?.status === 'done') {
+      const refused = refusal(root, found);
+      if (refused) return finish(root, state, 'stopped', refused);
       complete(root, state, queue);
       completed++;
       if (result.ended === 'interrupted') return finish(root, state, 'paused', 'interrupted');
@@ -392,7 +448,7 @@ function prompt(task: string, handoff: string, runId: string | undefined): strin
   const resumed = runId
     ? `\nCrewloop run ${runId} for this task is unfinished and now belongs to this session. Don't start a new one: run \`node .crewloop/runtime/cli.js status\` and continue it.\n`
     : '';
-  return `Use the crewloop skill for this task. Don't commit, and don't ask questions: nobody is watching. End your reply with a "HANDOFF:" section saying what you did, what you learned and what is left.
+  return `Use the crewloop skill for this task, never its trivial tier. Don't commit, and don't ask questions: nobody is watching. End your reply with a "HANDOFF:" section saying what you did, what you learned and what is left.
 
 Task: ${task}
 ${resumed}

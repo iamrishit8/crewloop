@@ -102,11 +102,23 @@ It cannot tell why a test failed, so a missing import of new code counts as proo
 
 ## What counts as changed
 
-`start` records the current commit, or the empty tree before the first one. `changes.diff` and the change check compare the working tree with it, so work committed during a run is still reviewed, and committing alone doesn't send a stage back. Anything else that moves HEAD during a run, such as a pull or a branch switch, lands in the diff too. Runs saved by 0.2.0 have no starting commit and compare with HEAD.
+`start` records the current commit, or the empty tree before the first one. `changes.diff` and the change check compare the working tree with it, so work committed during a run is still reviewed, and committing alone doesn't send a stage back. Anything else that moves HEAD during a run, such as a pull or a branch switch, lands in the diff too. Runs saved by 0.2.0 have no starting commit and compare with HEAD. In a submodule or nested repository, its commit and the contents of its changed files count.
+
+A gate moves an earlier test or review pass onto the code as it is after the checks only if every file that changed while they ran is one the checks have written before, at `start` or in an earlier gate. Otherwise that stage runs again.
 
 ## The contract
 
 A short file written before any code. It contains the goal, testable acceptance criteria, file ownership for each worker, and the project rules that matter. Every agent works from it.
+
+## Which reports count
+
+The start of each worker, tester and evaluator records its ID and the fingerprint. In Git projects:
+
+- A report from an agent that did not start in this run, such as one left over from a cancelled run, is ignored.
+- A tester or evaluator pass counts only if the stage before it held on the code the agent started on. An evaluator pass also needs the code unchanged when it stops, apart from files the checks write; a tester that changed anything but tests fails instead.
+- A resumed agent that got no new start record can still report a failure, but its pass doesn't count, and the next step says to start a new one.
+
+With `Part` lines in the contract, the build passes only when every part has a worker that reported done and no block is outstanding. A worker's part is the one its first edit claimed; one that claimed none counts for any part. A block ends when that worker reports done, or a worker started later does for the same part. Without `Part` lines, any worker's `done` passes the build.
 
 ## Handing over the next step
 
@@ -122,7 +134,9 @@ A finally rejected report hands over the next step too, saying the report couldn
 
 `tokenBudget` in the config is off at 0, the default, and then no transcript is read. Otherwise it limits the input, cache write and output tokens (not cache reads) that the run's chat and agents have used since `start`, read from Claude Code's transcripts.
 
-It is checked before a Crewloop agent starts, after an accepted report, and at the gate (`gate`, or a `finish` that fails). Over budget, the run is paused, agents are refused, and the message gives the tokens used and the budget and says to ask the user: `resume` or `cancel`. `finish` still works once every stage has passed, as it costs nothing more. `resume` allows one more budget on top of what is used, and from another chat it takes over the newest run its budget paused, still counting the earlier chat.
+It is checked before a Crewloop agent starts, after an accepted report, and at the gate (`gate`, or a `finish` that fails). Over budget, the run is paused, agents are refused, and the message gives the tokens used and the budget and says to ask the user: `resume` or `cancel`. `finish` still works once every stage has passed, as it costs nothing more. `resume` allows one more budget on top of what is used, and from another chat it still counts the earlier chat.
+
+In a chat with no open run, `status`, `resume` and `cancel` act on the newest paused run of any chat and say which one.
 
 The budget is checked only between steps, so one agent, or a long stretch of your own session, can overshoot it. The transcript format is internal to Claude Code: with no transcript, or one Crewloop can't read, there is no limit and no error.
 
@@ -166,7 +180,9 @@ Controls are written to `.crewloop/auto/control`. `pause` ends the session at th
 | Start the evaluator in a solo run on code it already failed | Denied (Git projects) |
 | End the session with stages missing | Blocked; after three blocks with no progress, the run is paused and the user told |
 | Send a malformed report | Sent back, at most twice; the stage stays unpassed |
-| Change code after a stage passed | That stage must run again (Git projects) |
+| Change code after a stage passed, or while a tester or evaluator runs | That stage must run again (Git projects) |
+| Report from an agent that did not start in this run | Ignored |
+| A blocked worker, or a part with no worker that reported done | The build stays unpassed (contracts with `Part` lines) |
 | Last retry without the stronger model | Denied |
 | A worker edits a file outside its part | Denied, with its allowed paths |
 | The tester edits a file that is not a test file | Denied |
@@ -180,13 +196,15 @@ Controls are written to `.crewloop/auto/control`. `pause` ends the session at th
 
 The contract has a line per worker, `Part <n>: <path>, <path>`, optionally as a list item and with backticks. A path is a file, or a folder ending in `/` or `/**`; there are no other globs. The hook reads the contract on every edit, during an active or budget-paused run of this chat only, and compares where the path really leads, through `..` and links. Paths outside the project are allowed.
 
-A worker's first allowed edit claims the part holding that file, and later edits must stay in it. A path listed in two parts claims neither. Test files are the same ones the proof of a fix counts. With no contract, no `Part` lines, or one that can't be read, workers are not restricted and `gate` prints a warning in small and full runs. Any line that starts like a part line (with a heading, list or bold marker) but can't be read counts as unreadable. A listed folder that exists needs no slash. The tester and `.crewloop/` rules still apply.
+A worker's first allowed edit claims the part holding that file, and later edits must stay in it. A path listed in two parts claims neither. Test files are the same ones the proof of a fix counts. With no contract, no `Part` lines, or one that can't be read, workers are not restricted and `gate` prints a warning in small and full runs. Any line that starts like a part line (with a heading, list or bold marker) but can't be read counts as unreadable, except a heading with words after the number, such as `## Part 1 criteria`, for a part that has its own line. A listed folder that exists needs no slash. The tester and `.crewloop/` rules still apply.
 
 Shell commands don't reach that hook, so in Git projects the result is checked too. `start` (small and full) and the start of each tester record a hash of every changed or untracked file.
 
-- A gate compares against `start` before running the checks. A changed or deleted file in no part fails it, like any gate failure: revert the file or add it to a part. Without readable `Part` lines there is no check.
+- A gate compares against `start` before running the checks. A changed or deleted file in no part fails it, like any gate failure: add the file to a part, or ask the user before undoing it. Without readable `Part` lines there is no check.
 - When the tester stops, any file it leaves different that is not a test file turns its report into a failure, with or without parts. Its test changes are then accepted by later gates, whether or not the report can be read. A tester that never stops has them accepted once, by the next gate or tester.
 - Files the checks create or change, at `start` or in a gate, are exempt from then on.
+
+Failures about these files tell the session to ask the user before undoing anything, and never to use `git checkout` or `git restore`, which destroy uncommitted work.
 
 The gate cannot tell who changed a file, so your own edits, or a pull or branch switch during a run, are flagged too.
 

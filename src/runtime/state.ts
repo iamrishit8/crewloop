@@ -42,13 +42,24 @@ export interface Run {
   exempt?: string[];
   /** What was changed when each tester started, by agent ID. Swept once a gate or later tester took its tests. */
   testing?: Record<string, { files: Snapshot; swept?: boolean }>;
+  /**
+   * Agents that started in this run, by ID, each with the fingerprint it started on until it reports.
+   * Reports from any other agent are ignored.
+   */
+  started?: Record<string, { tree?: string; files?: Snapshot }>;
+  /** Workers that reported done, by ID. */
+  done?: string[];
+  /** Workers still blocked, by ID, each with the agents that had started by then. */
+  blocks?: Record<string, string[]>;
+  /** Why the build hasn't passed although a worker has reported. */
+  unbuilt?: string;
   /** Agents that have started and not yet reported, by ID, as their type. */
   working?: Record<string, string>;
   /**
    * Set by a report until the orchestrator has been told the next step. `unread`: a report was
-   * finally rejected. `held`: another agent has started, so only the warning waits.
+   * finally rejected. `dropped`: why a report didn't count. `held`: another agent has started, so only the warning waits.
    */
-  handoff?: { blocked?: boolean; unread?: boolean; held?: boolean };
+  handoff?: { blocked?: boolean; unread?: boolean; dropped?: string; held?: boolean };
   /** Set while the token budget has the run paused. */
   overBudget?: { used: number; limit: number };
   /** What the run may use in all, once resumed over its budget. */
@@ -115,23 +126,32 @@ export function allRuns(root: string): Run[] {
 
 export const isOpen = (run: Run) => run.status === 'active' || run.status === 'paused';
 
-/** The newest run belonging to this chat. Without a session ID, the newest of all. */
+/**
+ * This chat's newest open run, or else its newest. An open one wins, as a run resumed from another
+ * chat may be older than one already closed here. Without a session ID, all runs count.
+ */
 export function currentRun(root: string, session: string): Run | undefined {
-  return allRuns(root).find((run) => !session || !run.session || run.session === session);
+  const own = allRuns(root).filter((run) => !session || !run.session || run.session === session);
+  return own.find(isOpen) ?? own[0];
 }
+
+const STALE_LOCK = 10_000;
 
 /** Parallel workers finish at the same moment, so updates take a lock. */
 export function locked<T>(root: string, work: () => T): T {
   const lock = join(runsDir(root), '.lock');
   mkdirSync(runsDir(root), { recursive: true });
-  for (let attempt = 0; ; attempt++) {
+  const began = Date.now();
+  for (;;) {
     try {
       mkdirSync(lock);
       break;
     } catch (error) {
-      if (attempt > 200) throw error;
+      // Longer than a lock takes to count as left behind.
+      if (Date.now() - began > STALE_LOCK + 5_000) throw error;
       // A crashed process leaves the lock behind.
-      if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs > 10_000) rmSync(lock, { recursive: true, force: true });
+      const held = statSync(lock, { throwIfNoEntry: false });
+      if (held && Date.now() - held.mtimeMs > STALE_LOCK) rmSync(lock, { recursive: true, force: true });
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
     }
   }

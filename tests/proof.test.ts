@@ -57,18 +57,21 @@ function setup(sub = '', files: Record<string, string> = {}) {
   git(repo, 'commit', '-qm', 'x');
 
   const cli = (...args: string[]) => run(['.crewloop/runtime/cli.js', ...args]).stdout;
-  const agent = (name: string, report: string) =>
-    run(
-      ['.crewloop/runtime/hook.js'],
-      JSON.stringify({
-        session_id: SESSION,
-        cwd: root,
-        hook_event_name: 'SubagentStop',
-        agent_type: `crewloop-${name}`,
-        agent_id: name,
-        last_assistant_message: report,
-      }),
-    );
+  const agent = (name: string, report: string) => {
+    for (const hook_event_name of ['SubagentStart', 'SubagentStop']) {
+      run(
+        ['.crewloop/runtime/hook.js'],
+        JSON.stringify({
+          session_id: SESSION,
+          cwd: root,
+          hook_event_name,
+          agent_type: `crewloop-${name}`,
+          agent_id: name,
+          last_assistant_message: report,
+        }),
+      );
+    }
+  };
   const state = () => {
     const [id] = readdirSync(join(root, '.crewloop/runs')).filter((n) => !n.startsWith('.'));
     return JSON.parse(readFileSync(join(root, '.crewloop/runs', id!, 'state.json'), 'utf8'));
@@ -80,7 +83,7 @@ function setup(sub = '', files: Record<string, string> = {}) {
     cli('gate');
     agent('tester', '{"verdict": "pass", "failures": []}');
   };
-  return { repo, root, temp, cli, state, work };
+  return { repo, root, temp, cli, state, agent, work };
 }
 
 test('a fix whose test also passes without it is sent back, and shown by stats', () => {
@@ -102,11 +105,7 @@ test('a fix without a new test is sent back, in the full tier only with --fix', 
   expect(t.state().fix).toBe(true);
   t.work({});
   const evaluator = JSON.stringify({ criteria: 90, correctness: 90, quality: 90, security: 90, unmet: [], critical: [] });
-  spawnSync(process.execPath, ['.crewloop/runtime/hook.js'], {
-    cwd: t.root,
-    input: JSON.stringify({ session_id: SESSION, cwd: t.root, hook_event_name: 'SubagentStop', agent_type: 'crewloop-evaluator', last_assistant_message: evaluator }),
-    env: { ...process.env, CLAUDE_PROJECT_DIR: t.root },
-  });
+  t.agent('evaluator', evaluator);
   expect(t.cli('finish')).toContain('No test was added or changed');
 });
 
@@ -122,11 +121,7 @@ test('a fix whose test fails without it finishes, leaving the tree, index and re
   git(t.repo, 'add', 'staged.txt');
   write(t.root, { 'staged.txt': 'then edited\n' });
   t.cli('gate');
-  spawnSync(process.execPath, ['.crewloop/runtime/hook.js'], {
-    cwd: t.root,
-    input: JSON.stringify({ session_id: SESSION, cwd: t.root, hook_event_name: 'SubagentStop', agent_type: 'crewloop-tester', last_assistant_message: '{"verdict": "pass", "failures": []}' }),
-    env: { ...process.env, CLAUDE_PROJECT_DIR: t.root },
-  });
+  t.agent('tester', '{"verdict": "pass", "failures": []}');
   const snapshot = () => ({
     status: git(t.repo, 'status', '--porcelain', '-uall', '--', '.', ':(exclude).crewloop'),
     refs: git(t.repo, 'for-each-ref') + git(t.repo, 'rev-parse', 'HEAD'),

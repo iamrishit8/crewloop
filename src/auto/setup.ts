@@ -21,8 +21,21 @@ export function setup(root: string): Setup {
   return { config, auto: { ...AUTO_DEFAULTS, ...config.auto } };
 }
 
+/**
+ * Claude Code matches each part of a joined command on its own, so each part needs its own rule.
+ * A `*` in a rule matches any text, so a part holding one gets none.
+ */
+function checkRules(config: Config): { allowed: string[]; unruled: string[] } {
+  const parts = Object.values(config.commands).flatMap((command) =>
+    // A `&&` inside quotes doesn't join commands.
+    (command.match(/(?:"[^"]*"|'[^']*'|(?<!&)&(?!&)|[^&])+/g) ?? []).map((part) => part.trim()).filter(Boolean),
+  );
+  return { allowed: parts.filter((p) => !p.includes('*')), unruled: parts.filter((p) => p.includes('*')) };
+}
+
+export const unruledChecks = ({ config }: Setup) => checkRules(config).unruled;
+
 export function allowedTools({ config, auto }: Setup): string[] {
-  const checks = Object.values(config.commands).filter(Boolean);
   return [
     ...new Set([
       'Read',
@@ -33,7 +46,7 @@ export function allowedTools({ config, auto }: Setup): string[] {
       'Agent',
       'Skill',
       'Bash(node .crewloop/runtime/cli.js *)',
-      ...checks.map((command) => `Bash(${command})`),
+      ...checkRules(config).allowed.map((command) => `Bash(${command})`),
       ...auto.allowedTools,
     ]),
   ];

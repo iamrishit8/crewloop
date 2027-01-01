@@ -60,8 +60,11 @@ function setup() {
   };
   const start = (role: string) =>
     hook({ hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: { subagent_type: `crewloop:crewloop-${role}` } });
-  const report = (role: string, message: string) =>
-    hook({ hook_event_name: 'SubagentStop', agent_type: `crewloop:crewloop-${role}`, agent_id: role, last_assistant_message: message });
+  const report = (role: string, message: string) => {
+    const agent = { agent_type: `crewloop:crewloop-${role}`, agent_id: role };
+    hook({ hook_event_name: 'SubagentStart', ...agent });
+    return hook({ hook_event_name: 'SubagentStop', ...agent, last_assistant_message: message });
+  };
   return { root, cli, hook, start, report };
 }
 

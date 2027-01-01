@@ -10,6 +10,23 @@ export const REQUIRED = {
 /** A stage counts only if the code hasn't changed since. An empty fingerprint means no Git. */
 export const holds = (run, stage, tree) => run.passed[stage] !== undefined && (stage === 'build' || !tree || run.passed[stage] === tree);
 export const missing = (run, tree) => REQUIRED[run.tier].filter((stage) => !holds(run, stage, tree));
+/**
+ * Why the contract's parts aren't all built, if they aren't. A worker that used no edit tool on one
+ * part only can't be told apart, so it counts for any part.
+ */
+export function unbuilt({ claims = {}, done = [], blocks = {} }, parts) {
+    if (!parts.length)
+        return;
+    const part = (id) => (parts.includes(claims[id]) ? claims[id] : undefined);
+    // A block in a part the contract no longer lists is moot.
+    if (Object.keys(blocks).some((id) => claims[id] === undefined || part(id) !== undefined))
+        return 'A worker is still blocked';
+    const built = new Set(done.map(part));
+    const left = parts.filter((n) => !built.has(n));
+    if (left.length > done.filter((id) => part(id) === undefined).length) {
+        return `No worker has reported done for ${left.map((n) => `Part ${n}`).join(', ')}`;
+    }
+}
 export function nextStep(run, settings, tree) {
     if (run.status === 'done')
         return 'The run is complete.';
@@ -37,7 +54,7 @@ export function nextStep(run, settings, tree) {
     }
     switch (missing(run, tree)[0]) {
         case 'build':
-            return `Start ${agentName('worker')} with the contract path and its part number.`;
+            return `${run.unbuilt ? `${run.unbuilt}. ` : ''}Start ${agentName('worker')} with the contract path and its part number.`;
         case 'gate':
             return `Run: ${CLI} gate`;
         case 'test':
@@ -57,7 +74,7 @@ export function warnings({ handoff }) {
         ? "A worker reported it was blocked. Don't start it again unchanged: fix what its report names, or pause and ask the user.\n"
         : '';
     const unread = handoff?.unread ? "An agent's report couldn't be read, so it counts for nothing.\n" : '';
-    return blocked + unread;
+    return blocked + unread + (handoff?.dropped ? `${handoff.dropped}\n` : '');
 }
 /** A solo reviewer doesn't get a second look at code it failed. Always false without Git. */
 export const failedReview = (run, tree) => tree !== '' && run.failedOn?.evaluate?.tree === tree;
