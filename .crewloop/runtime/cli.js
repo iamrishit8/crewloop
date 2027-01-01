@@ -1,6 +1,6 @@
 /* eslint-disable */
 /** Commands the orchestrator runs: node .crewloop/runtime/cli.js <command>, or the plugin's copy of it. */
-import { writeFileSync } from 'node:fs';
+import { lstatSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUDGET, differing, fingerprint, runChecks, runGate, snapshot, startingPoint, writeDiff } from './checks.js';
@@ -8,7 +8,7 @@ import { agentName, CLI, PLUGIN, projectRoot, setUp } from './host.js';
 import { addDecision, addLesson } from './memory.js';
 import { covers, readParts, sweepTests, unswept } from './ownership.js';
 import { prove } from './proof.js';
-import { fail, missing, nextStep, warnings } from './rules.js';
+import { fail, missing, nextStep, unbuilt, warnings } from './rules.js';
 import { allRuns, currentRun, isOpen, loadSettings, locked, runDir, save } from './state.js';
 import { budgetOf, checkBudget, tokensUsed } from './tokens.js';
 const root = PLUGIN ? projectRoot(process.cwd()) : join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -93,14 +93,14 @@ function start(words) {
     const { commands } = loadSettings(root);
     const base = startingPoint(root);
     const owned = tier === 'small' || tier === 'full';
-    const untouched = owned ? snapshot(root, base) : undefined;
+    const untouched = snapshot(root, base);
     const { passed, failed } = runChecks(root, commands);
     const broken = failed.filter((f) => f.completed);
     // Includes checks the time budget never reached, which `failed` doesn't list.
     const unfinished = Object.keys(commands).filter((n) => commands[n] && !passed.includes(n) && !broken.some((f) => f.name === n));
     const run = {
         id: `${stamp}-${slug}`, tier: tier, fix: words.includes('--fix') || undefined, status: 'active', session, created: Date.now(),
-        base, snapshot: untouched && snapshot(root, base),
+        base, snapshot: owned ? snapshot(root, base) : undefined,
         exempt: untouched && Object.keys(differing(root, base, untouched)), baseline: broken.map((f) => f.name), retries: 0, passed: {}, failures: [], awaitingFix: false, stalls: 0, rejected: {},
     };
     locked(root, () => {
@@ -124,18 +124,34 @@ function start(words) {
     else
         console.log(`Write contract.md in that folder, then start ${agentName('worker')}.`);
 }
-/** Says which files changed since `start` that no part owns. Silent without readable parts. */
+/** The files changed since `start` that no part owns. None without readable parts. */
 function strays(run) {
     if (!run.snapshot)
-        return;
+        return [];
     const parts = [...readParts(root, run.id).values()].flat();
     if (!parts.length)
-        return;
+        return [];
     const exempt = new Set(run.exempt);
-    const paths = Object.keys(differing(root, run.base, run.snapshot)).filter((path) => !exempt.has(path) && !covers(parts, path));
-    if (!paths.length)
-        return;
-    return `Changed outside every part:\n${paths.join('\n')}\nAdd them to a part in contract.md, or ask the user before undoing anything. Never use git checkout or git restore: they destroy uncommitted work.`;
+    return Object.keys(differing(root, run.base, run.snapshot)).filter((path) => !exempt.has(path) && !covers(parts, path));
+}
+const strayed = (paths) => `Changed outside every part:\n${paths.join('\n')}\nAdd them to a part in contract.md, or ask the user before undoing anything. Never use git checkout or git restore: they destroy uncommitted work.`;
+const modified = (path) => lstatSync(join(root, path), { throwIfNoEntry: false })?.mtimeMs;
+/** The contract may have gained or lost parts since the last worker reported. */
+function rebuilt(run) {
+    const parts = [...readParts(root, run.id).keys()];
+    if (!isOpen(run) || !run.done?.length)
+        return run;
+    const tree = fingerprint(root, run.base);
+    return locked(root, () => {
+        const fresh = allRuns(root).find((r) => r.id === run.id) ?? run;
+        fresh.unbuilt = unbuilt(fresh, parts);
+        if (fresh.unbuilt)
+            delete fresh.passed.build;
+        else
+            fresh.passed.build ??= tree;
+        save(root, fresh);
+        return fresh;
+    });
 }
 /** Runs the project's checks and records the result. */
 function gate(run, budget) {
@@ -148,20 +164,31 @@ function gate(run, budget) {
         const late = unswept(root, run);
         run = update(run, (fresh) => sweepTests(fresh, late));
     }
-    const stray = strays(run);
+    const outside = strays(run);
     const untouched = snapshot(root, run.base);
-    const { failure, passed, excused } = stray
-        ? { failure: stray, passed: [], excused: [] }
+    const suspects = (run.suspects ?? []).map((path) => [path, modified(path)]);
+    // Strays the checks may have written themselves can only be told apart by running the checks.
+    const blocked = outside.some((path) => !run.suspects?.includes(path));
+    const checks = blocked
+        ? { failure: strayed(outside), passed: [], excused: [] }
         : runGate(root, settings.commands, budget, run.baseline);
     const made = untouched ? Object.keys(differing(root, run.base, untouched)) : [];
+    // Written again, even with the same content: a second time, it is the checks' own writing.
+    const written = suspects.filter(([path, before]) => made.includes(path) || modified(path) !== before).map(([path]) => path);
+    const left = outside.filter((path) => !written.includes(path));
+    const { passed, excused } = checks;
+    const failure = checks.failure ?? (left.length ? strayed(left) : undefined);
     const after = fingerprint(root, run.base);
     return update(run, (fresh) => {
         // Workers are done by now, so an interrupted one can't hold back later steps.
         delete fresh.working;
         // Files the checks are known to write. Anything else that changed meanwhile may be an edit.
         const unknown = made.filter((path) => !fresh.exempt?.includes(path));
-        if (made.length)
-            fresh.exempt = [...new Set([...(fresh.exempt ?? []), ...made])];
+        const unexplained = unknown.filter((path) => !written.includes(path));
+        if (written.length)
+            fresh.exempt = [...new Set([...(fresh.exempt ?? []), ...written])];
+        if (unexplained.length)
+            fresh.suspects = [...new Set([...(fresh.suspects ?? []), ...unexplained])];
         // Once a check passes, breaking it again is this run's doing.
         fresh.baseline = fresh.baseline?.filter((name) => !passed.includes(name));
         if (excused.length) {
@@ -169,7 +196,7 @@ function gate(run, budget) {
         }
         // Checks may write files of their own; that doesn't undo stages that already passed or failed.
         const held = ['test', 'evaluate'].filter((stage) => before && fresh.passed[stage] === before);
-        if (!unknown.length) {
+        if (!unexplained.length) {
             for (const stage of held)
                 fresh.passed[stage] = after;
             const reviewed = fresh.failedOn?.evaluate;
@@ -177,13 +204,21 @@ function gate(run, budget) {
                 reviewed.tree = after;
         }
         else if (held.length && before !== after) {
-            console.log(`Changed while the checks ran: ${unknown.join(', ')}. The earlier ${held.join(' and ')} pass no longer counts. If your checks write these, add them to .gitignore.`);
+            console.log(`The earlier ${held.join(' and ')} pass no longer counts.`);
         }
         if (failure) {
             console.log(failure);
+            if (unexplained.length)
+                console.log(`Also changed while the checks ran: ${unexplained.join(', ')}.`);
             fail(fresh, settings, 'gate', [failure], before);
             if (fresh.failedOn?.gate)
                 fresh.failedOn.gate.tree = after;
+            return;
+        }
+        // Nothing failed, so no retry is used, but the checks may not have seen the code as it is now.
+        if (unexplained.length) {
+            delete fresh.passed.gate;
+            console.log(`Changed while the checks ran: ${unexplained.join(', ')}. The gate has not passed: run it again. If your checks write a new file name each time, add them to .gitignore.`);
             return;
         }
         if (passed.length)
@@ -288,7 +323,7 @@ function record(kind, [first, ...rest]) {
 const commands = {
     start: () => start(args),
     gate: () => {
-        const run = open();
+        const run = rebuilt(open());
         // Running the gate clears the hand-over, so keep what it had yet to say.
         const unsaid = warnings(run);
         const gated = gate(run);
@@ -310,7 +345,7 @@ const commands = {
                 heard(last);
             }
         }
-        const run = reach('Showing');
+        const run = rebuilt(reach('Showing'));
         console.log(summary(run));
         process.stdout.write(warnings(run));
         next(run);

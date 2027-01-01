@@ -10,3 +10,4 @@ One line each, as `- [area] lesson`. Crewloop merges repeats, keeps 40 and gives
 - [runtime/hook] When adding a new way a run can pause, check every `status === 'active'` guard, since agents may still be running.
 - [auto] A child in its own process group needs handlers for every terminating signal plus a recorded PID and start time, and a run that gave up must never be reopened.
 - [runtime/state] "This chat's run" must prefer an open run over a newer closed one, since a resumed run keeps its old creation time.
+- [git] Git commands that decide what to commit or report must override the user's config, such as diff.relative and status.showUntrackedFiles, and a pathspec commit leaves a hook's re-staged files out of the

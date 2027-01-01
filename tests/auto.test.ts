@@ -72,6 +72,7 @@ if (does.spend) {
     message: { id: 'spent', model: 'm', usage: { output_tokens: does.spend } } }) + '\\n');
 }
 if (does.worker) hook({ hook_event_name: 'SubagentStart' });
+if (does.ghost) hook({ hook_event_name: 'SubagentStop', agent_type: 'crewloop-tester', agent_id: 'ghost', last_assistant_message: 'x' });
 if (does.context) emit({ type: 'assistant', parent_tool_use_id: null, message: {
   model: 'm', usage: { input_tokens: 1, cache_read_input_tokens: does.context, cache_creation_input_tokens: 1 },
 } });
@@ -98,6 +99,7 @@ if (does.finish) {
 }
 // Anything done after the run finished, such as writing a file or changing a setting.
 for (const [path, text] of Object.entries(does.after ?? {})) writeFileSync(path, text);
+if (does.stage) spawnSync('git', ['add', '--', does.stage]);
 if (does.cancel) writeFileSync('.crewloop/auto/control', 'cancel');
 if (!does.early) usage();
 emit({ type: 'result', result: 'Worked.\\nHANDOFF: note ' + count + (prompt.includes('cli.js status') ? ' continued' : ''),
@@ -110,8 +112,12 @@ function git(cwd: string, ...args: string[]) {
   return spawnSync('git', args, { cwd, encoding: 'utf8' }).stdout.trim();
 }
 
-function setup(plan: object[], tasks = ['one', 'two', 'three'], auto: object = {}) {
-  const root = project({ 'check.cjs': '', 'package.json': '{"scripts":{"test":"node check.cjs"}}' });
+function setup(plan: object[], tasks = ['one', 'two', 'three'], auto: object = {}, folder = '') {
+  const repository = project({});
+  const root = join(repository, folder);
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, 'check.cjs'), '');
+  writeFileSync(join(root, 'package.json'), '{"scripts":{"test":"node check.cjs"}}');
   const stub = project({ 'claude.mjs': STAND_IN, 'plan.json': JSON.stringify(plan) });
   const env = { ...process.env, CLAUDE_BIN: join(stub, 'claude.mjs'), CLAUDE_PROJECT_DIR: root, CLAUDE_CONFIG_DIR: join(stub, 'claude') };
   const bin = resolve('dist/bin.js');
@@ -122,12 +128,12 @@ function setup(plan: object[], tasks = ['one', 'two', 'three'], auto: object = {
   cli('init', '--yes');
   const path = join(root, '.crewloop/config.json');
   writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), auto }));
-  git(root, 'init', '-q');
+  git(repository, 'init', '-q');
   for (const [key, value] of [['user.name', 't'], ['user.email', 't@t'], ['commit.gpgsign', 'false']]) {
     git(root, 'config', key!, value!);
   }
-  git(root, 'add', '-A');
-  git(root, 'commit', '-qm', 'start');
+  git(repository, 'add', '-A');
+  git(repository, 'commit', '-qm', 'start');
   const file = (name: string) => join(root, '.crewloop/auto', name);
   const list = (names: string[]) => {
     mkdirSync(file(''), { recursive: true });
@@ -688,4 +694,47 @@ test('a joined check gets a rule for each part, and none that holds a wildcard',
   expect(out).toContain('No permission rule');
   const rules = t.sessions()[0]!.filter((arg) => arg.startsWith('Bash('));
   expect(rules).toEqual(['Bash(node .crewloop/runtime/cli.js *)', 'Bash(node check.cjs)', 'Bash(node -e "1 && 2")']);
+});
+
+test('a project in a subfolder commits nothing from elsewhere in the repository, even if staged', () => {
+  const t = setup([{ ...DONE, after: { '../staged.txt': 'x', '../loose.txt': 'x' }, stage: '../staged.txt' }], ['one'], {}, 'app');
+  const { out, code } = auto(t, 'run', '--yes');
+  expect(code, out).toBe(0);
+  expect(t.commits()).toEqual(['feat: one']);
+  expect(git(t.root, 'show', '--name-only', '--format=', 'HEAD')).toBe('app/change-1.txt');
+  expect(git(t.root, 'status', '--porcelain')).toContain('staged.txt');
+  expect(git(t.root, 'status', '--porcelain')).toContain('loose.txt');
+  expect(out).toContain('Changes outside the project folder were not committed.');
+});
+
+test('a dropped report is still to be heard when the run moves to a new session', () => {
+  const t = setup([{ start: 'solo', ghost: true, context: 190_000, hang: true }, { change: false }], ['one']);
+  auto(t, 'run', '--yes');
+  expect(t.sessions().length).toBeGreaterThan(1);
+  expect(t.runs()[0].handoff.dropped).toContain('was ignored');
+});
+
+test.each(['', 'app'])('a pre-commit hook that re-stages files leaves a project in "%s" clean for the next task', (folder) => {
+  const plan = folder ? { ...DONE, after: { '../staged.txt': 'x' }, stage: '../staged.txt' } : DONE;
+  // Changes left outside the project stop the next task, so the subfolder case has one.
+  const tasks = folder ? ['one'] : ['one', 'two'];
+  const t = setup([plan, DONE], tasks, {}, folder);
+  const hook = join(t.root, folder ? '..' : '.', '.git/hooks/pre-commit');
+  const files = folder ? 'app/change-*.txt' : 'change-*.txt';
+  writeFileSync(hook, `#!/bin/sh\nfor f in ${files}; do echo formatted > "$f"; git add "$f"; done\n`, { mode: 0o755 });
+  const { out, code } = auto(t, 'run', '--yes');
+  expect(code, out).toBe(0);
+  expect(t.commits()).toHaveLength(tasks.length);
+  expect(git(t.root, 'status', '--porcelain', '--', '.')).toBe('');
+  if (!folder) expect(out).not.toContain('outside the project folder');
+});
+
+test('the user\'s Git settings cannot get outside files committed or hidden', () => {
+  const t = setup([{ ...DONE, after: { '../staged.txt': 'x' }, stage: '../staged.txt' }], ['one'], {}, 'app');
+  git(t.root, 'config', 'diff.relative', 'true');
+  git(t.root, 'config', 'status.showUntrackedFiles', 'no');
+  const { out, code } = auto(t, 'run', '--yes');
+  expect(code, out).toBe(0);
+  expect(git(t.root, 'show', '--no-relative', '--name-only', '--format=', 'HEAD')).toBe('app/change-1.txt');
+  expect(out).toContain('Changes outside the project folder were not committed.');
 });

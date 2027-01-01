@@ -22,6 +22,10 @@ export function dirty(root: string): boolean {
   return must(root, [...args, '--', ':/', `:(exclude)${FOLDER}`]).trim() !== '';
 }
 
+/** Uncommitted work in the repository but outside the project folder. */
+export const dirtyOutside = (root: string) =>
+  must(root, ['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none', '--', ':/', ':(exclude).']).trim() !== '';
+
 /** A name not yet taken, for a branch made today. */
 export function newBranch(root: string): string {
   const today = new Date().toISOString().slice(0, 10).replaceAll('-', '');
@@ -43,11 +47,23 @@ export function subject(task: string): string {
   return full.slice(0, 72).trimEnd();
 }
 
-/** Commits everything but our own folder. A task that changed nothing makes no commit. */
+/**
+ * Commits everything in the project folder but our own. Never anything elsewhere in the repository,
+ * even if staged. A task that changed nothing makes no commit.
+ */
 export function commit(root: string, task: string): boolean {
-  must(root, ['add', '-A', '--', ':/']);
-  must(root, ['reset', '-q', '--', FOLDER]);
-  if (spawnSync('git', ['diff', '--cached', '--quiet', '--ignore-submodules=none'], { cwd: root }).status === 0) return false;
-  must(root, ['commit', '-q', '-m', subject(task)]);
+  const stage = () => {
+    must(root, ['add', '-A', '--', '.']);
+    must(root, ['reset', '-q', '--', FOLDER]);
+  };
+  stage();
+  const staged = ['diff', '--cached', '--quiet', '--ignore-submodules=none', '--', '.'];
+  if (spawnSync('git', staged, { cwd: root }).status === 0) return false;
+  // Naming paths leaves out what is staged elsewhere, but a hook's re-staging then misses the real
+  // index, so it is done only when needed.
+  const names = (scope: string) => must(root, ['diff', '--cached', '--name-only', '--no-renames', '--ignore-submodules=none', scope]);
+  const elsewhere = names('--no-relative').split('\n').length !== names('--relative').split('\n').length;
+  must(root, ['commit', '-q', '-m', subject(task), ...(elsewhere ? ['--', '.', `:(exclude)${FOLDER}`] : [])]);
+  if (elsewhere) stage();
   return true;
 }

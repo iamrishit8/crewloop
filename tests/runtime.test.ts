@@ -833,6 +833,8 @@ test('files the checks write are exempt, at the start and in a gate', () => {
   });
   writeFileSync(join(t.root, '.crewloop/flag'), '');
   t.work('export const value = 2;\n');
+  // New in a gate, so the checks have to write it twice.
+  expect(t.cli('gate')).toContain('Changed while the checks ran: later.txt');
   expect(t.cli('gate')).toContain('Gate passed');
   expect(t.state().exempt.sort()).toEqual(['later.txt', 'report.txt']);
   expect(t.cli('gate')).toContain('Gate passed');
@@ -1491,4 +1493,97 @@ test('a section heading about a part does not switch ownership off', () => {
 test('a heading for a part with no line of its own still switches ownership off', () => {
   const t = owned('Part 1: code.js\n## Part 2 files: docs/\n');
   expect(t.worker('other.js')).toBeUndefined();
+});
+
+const writesDuringGate = (script: string) =>
+  checked(({ root }) => {
+    writeFileSync(join(root, 'check.cjs'), `const fs=require('fs');if(fs.existsSync('.crewloop/flag')){${script}}`);
+    commit(root);
+  });
+
+test('a file that changes while the checks run holds the gate once, without using a retry', () => {
+  const t = writesDuringGate("fs.writeFileSync('report.txt',String(Math.random()))");
+  writeFileSync(join(t.root, '.crewloop/flag'), '');
+  t.work('export const value = 2;\n');
+  expect(t.cli('gate')).toContain('Changed while the checks ran: report.txt. The gate has not passed: run it again.');
+  expect(t.state().passed.gate).toBeUndefined();
+  expect(t.state()).toMatchObject({ retries: 0, awaitingFix: false });
+  expect(t.state().exempt).toEqual([]);
+  // A second time, it is the checks' own writing.
+  expect(t.cli('gate')).toContain('Gate passed');
+  expect(t.state().exempt).toEqual(['report.txt']);
+});
+
+test('a one-off edit during a gate never becomes exempt', () => {
+  const t = writesDuringGate("fs.writeFileSync('code.js','edited meanwhile\\n')");
+  writeFileSync(join(t.root, '.crewloop/flag'), '');
+  expect(t.cli('gate')).toContain('Changed while the checks ran: code.js');
+  rmSync(join(t.root, '.crewloop/flag'));
+  expect(t.cli('gate')).toContain('Gate passed');
+  expect(t.state().exempt).toEqual([]);
+});
+
+test('what the checks write at start is exempt in a solo run too', () => {
+  const t = setup();
+  writeFileSync(join(t.root, 'check.cjs'), "require('fs').writeFileSync('report.txt',String(Math.random()))");
+  commit(t.root);
+  t.cli('start', 'solo', 'demo');
+  expect(t.cli('gate')).toContain('Gate passed');
+  expect(t.state().snapshot).toBeUndefined();
+});
+
+test.each(['gate', 'status'])('%s rechecks the build against the parts the contract has now', (command) => {
+  const t = checked();
+  const contract = join(t.root, '.crewloop/runs', t.state().id, 'contract.md');
+  t.work('export const value = 2;\n');
+  expect(t.state().passed.build).toBeDefined();
+  writeFileSync(contract, 'Part 1: code.js\nPart 2: other.js\nPart 3: third.js\n');
+  t.cli(command);
+  expect(t.state().passed.build).toBeUndefined();
+  expect(t.state().unbuilt).toContain('Part 2');
+  writeFileSync(contract, 'Part 1: code.js\n');
+  t.cli(command);
+  expect(t.state().passed.build).toBeDefined();
+  expect(t.state().unbuilt).toBeUndefined();
+});
+
+test('a check that rewrites the same content passes by the second gate', () => {
+  const t = writesDuringGate("fs.writeFileSync('report.txt','same')");
+  writeFileSync(join(t.root, '.crewloop/flag'), '');
+  t.work('export const value = 2;\n');
+  expect(t.cli('gate')).toContain('Changed while the checks ran: report.txt');
+  expect(t.cli('gate')).toContain('Gate passed');
+  expect(t.state()).toMatchObject({ retries: 0, exempt: ['report.txt'] });
+});
+
+test('a one-off edit outside every part during a gate fails the next one', () => {
+  const t = writesDuringGate("fs.writeFileSync('other.js','edited meanwhile\\n')");
+  writeFileSync(join(t.root, '.crewloop/flag'), '');
+  t.work('export const value = 2;\n');
+  expect(t.cli('gate')).toContain('Changed while the checks ran: other.js');
+  rmSync(join(t.root, '.crewloop/flag'));
+  expect(t.cli('gate')).toContain('outside every part:\nother.js\n');
+  expect(t.state().exempt).toEqual([]);
+  expect(t.state().passed.gate).toBeUndefined();
+});
+
+test('changing content with a fixed time still counts as the checks writing it', () => {
+  const t = writesDuringGate("fs.writeFileSync('report.txt',String(Math.random()));fs.utimesSync('report.txt',new Date(0),new Date(0))");
+  writeFileSync(join(t.root, '.crewloop/flag'), '');
+  t.work('export const value = 2;\n');
+  expect(t.cli('gate')).toContain('Changed while the checks ran: report.txt');
+  expect(t.cli('gate')).toContain('Gate passed');
+});
+
+test('a contract that loses its part lines no longer waits for a part', () => {
+  const t = checked();
+  const contract = join(t.root, '.crewloop/runs', t.state().id, 'contract.md');
+  t.work('export const value = 2;\n');
+  writeFileSync(contract, 'Part 1: code.js\nPart 2: other.js\n');
+  t.cli('status');
+  expect(t.state().unbuilt).toContain('Part 2');
+  writeFileSync(contract, 'no parts\n');
+  t.cli('status');
+  expect(t.state().unbuilt).toBeUndefined();
+  expect(t.state().passed.build).toBeDefined();
 });

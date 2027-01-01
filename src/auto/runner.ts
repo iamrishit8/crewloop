@@ -24,7 +24,7 @@ import {
   writeHandoff,
   type State,
 } from './files.js';
-import { branch, commit, createBranch, dirty, isRepository, newBranch } from './git.js';
+import { branch, commit, createBranch, dirty, dirtyOutside, isRepository, newBranch } from './git.js';
 import { claude, endOrphan, orphanNote, runSession, type Seen, type Usage } from './session.js';
 import { allowedTools, setup, unruledChecks, type Setup } from './setup.js';
 
@@ -162,7 +162,7 @@ async function approve(
       `Allowed tools: ${allowedTools(prepared).join(', ')}`,
       `Limits: ${auto.maxTasks} tasks, ${auto.maxSessionsPerTask} sessions per task, ${auto.sessionMinutes} minutes per session,`,
       `  context ${auto.contextLimit * 100}%, usage ${auto.usageLimit}%`,
-      ...(leftovers ? ['Uncommitted changes will be committed with the first task.'] : []),
+      ...(leftovers ? ['Uncommitted changes in this folder will be committed with the first task.'] : []),
       ...(changed.length ? [`Changed since the last approval, and accepted by this one: ${changed.join(', ')}`] : []),
       ...(unruled.length ? [`No permission rule, as * would match other commands: ${unruled.join('; ')}`] : []),
     ].join('\n'),
@@ -252,8 +252,8 @@ function moveRun(root: string, id: string, session: string): void {
     // Its agents ended with the old session.
     delete run.working;
     // What the orchestrator hasn't heard yet is for the new one.
-    const { blocked, unread } = run.handoff ?? {};
-    if (blocked || unread) run.handoff = { blocked, unread };
+    const { blocked, unread, dropped } = run.handoff ?? {};
+    if (blocked || unread || dropped) run.handoff = { blocked, unread, dropped };
     else delete run.handoff;
     delete run.ended;
   });
@@ -400,6 +400,7 @@ function complete(root: string, state: State, queue: string[]): void {
   saveState(root, state);
   writeHandoff(root, state, queue[0]);
   p.log.success(`${task}${committed ? '' : ' (nothing to commit)'}`);
+  if (dirtyOutside(root)) p.log.warn('Changes outside the project folder were not committed.');
 }
 
 /** Says when to end a running session, and why. */

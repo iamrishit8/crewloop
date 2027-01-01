@@ -104,7 +104,9 @@ It cannot tell why a test failed, so a missing import of new code counts as proo
 
 `start` records the current commit, or the empty tree before the first one. `changes.diff` and the change check compare the working tree with it, so work committed during a run is still reviewed, and committing alone doesn't send a stage back. Anything else that moves HEAD during a run, such as a pull or a branch switch, lands in the diff too. Runs saved by 0.2.0 have no starting commit and compare with HEAD. In a submodule or nested repository, its commit and the contents of its changed files count.
 
-A gate moves an earlier test or review pass onto the code as it is after the checks only if every file that changed while they ran is one the checks have written before, at `start` or in an earlier gate. Otherwise that stage runs again.
+A gate moves an earlier test or review pass onto the code as it is after the checks only if every file that changed while they ran is one the checks are known to write. Otherwise that stage runs again.
+
+A file not known to be written by the checks that changes while they run means the gate doesn't pass: it may be an edit the checks never saw. If no check fails, no retry is used, and the gate says to run again. If a later gate writes it again, even with the same content, it is the checks' own.
 
 ## The contract
 
@@ -151,7 +153,7 @@ For each task:
 1. Write `handoff.md`: tasks done, the last session's `HANDOFF:` text, the next task.
 2. Start `claude -p` with a new session ID, the task and the handoff, telling it to use the skill, not to commit and not to ask questions.
 3. When the session exits, end whatever is left in its process group (not on Windows; a command that started a group of its own is missed too).
-4. The task is done only if its Crewloop run ended `done`. Then commit everything with a Conventional Commit and tick the task.
+4. The task is done only if its Crewloop run ended `done`. Then commit everything in the project folder with a Conventional Commit and tick the task. Changes elsewhere in the repository are left uncommitted, with a warning, and the next task won't start over them.
 
 The first run a task's session starts is that task's run. An escalated or cancelled run is never revived: the list stops, and `resume` won't revive it either; look at the changes, then `auto cancel`. When the task needs another session, an unfinished run is moved to the new session ID and set active, so its starting commit, baseline, checks and retries stay. A second run started for the same task doesn't count. If there are changes but no run, the runner stops, because a new run would treat them as already there.
 
@@ -196,13 +198,13 @@ Controls are written to `.crewloop/auto/control`. `pause` ends the session at th
 
 The contract has a line per worker, `Part <n>: <path>, <path>`, optionally as a list item and with backticks. A path is a file, or a folder ending in `/` or `/**`; there are no other globs. The hook reads the contract on every edit, during an active or budget-paused run of this chat only, and compares where the path really leads, through `..` and links. Paths outside the project are allowed.
 
-A worker's first allowed edit claims the part holding that file, and later edits must stay in it. A path listed in two parts claims neither. Test files are the same ones the proof of a fix counts. With no contract, no `Part` lines, or one that can't be read, workers are not restricted and `gate` prints a warning in small and full runs. Any line that starts like a part line (with a heading, list or bold marker) but can't be read counts as unreadable, except a heading with words after the number, such as `## Part 1 criteria`, for a part that has its own line. A listed folder that exists needs no slash. The tester and `.crewloop/` rules still apply.
+A worker's first allowed edit claims the part holding that file, and later edits must stay in it. A path listed in two parts claims neither. Test files are the same ones the proof of a fix counts. With no contract, no `Part` lines, or one that can't be read, workers are not restricted and `gate` prints a warning in small and full runs. `gate` and `status` recheck which parts are built against the contract as it is then. Any line that starts like a part line (with a heading, list or bold marker) but can't be read counts as unreadable, except a heading with words after the number, such as `## Part 1 criteria`, for a part that has its own line. A listed folder that exists needs no slash. The tester and `.crewloop/` rules still apply.
 
 Shell commands don't reach that hook, so in Git projects the result is checked too. `start` (small and full) and the start of each tester record a hash of every changed or untracked file.
 
 - A gate compares against `start` before running the checks. A changed or deleted file in no part fails it, like any gate failure: add the file to a part, or ask the user before undoing it. Without readable `Part` lines there is no check.
 - When the tester stops, any file it leaves different that is not a test file turns its report into a failure, with or without parts. Its test changes are then accepted by later gates, whether or not the report can be read. A tester that never stops has them accepted once, by the next gate or tester.
-- Files the checks create or change, at `start` or in a gate, are exempt from then on.
+- Files the checks create or change at `start`, or in two gates, are exempt from then on. When the only files outside every part are ones that changed during an earlier gate, the checks run, and only those they don't write again fail.
 
 Failures about these files tell the session to ask the user before undoing anything, and never to use `git checkout` or `git restore`, which destroy uncommitted work.
 

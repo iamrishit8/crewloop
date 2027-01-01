@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: a file that changes while the checks run no longer passes the gate or becomes permanently ignored. The gate asks to be run again, without using a retry, and ignores the file once the checks write it twice.
+- Fixed: `gate` and `status` recheck which parts are built against the contract as it is now, a run moved to a new session keeps its dropped-report warning, and autonomous mode in a subfolder of a repository commits nothing outside it. Run `update` to get these.
 - Fixed, autonomous mode: nothing is committed if the code changed after the gate passed, a run stops if the config, runtime or Claude Code settings change after approval, trivial runs don't finish a task, a usage warning no longer counts as the limit, and checks joined with `&&` get a permission rule for each part.
 - Fixed: `init` and `update` refuse to write through a dangling link out of the project, and `uninstall`, `update` and `init` refuse while an autonomous runner is working.
 - Claude Code plugin: `/plugin install crewloop --marketplace iamrishit8/crewloop` gives the same loop without running `init`; the first run writes a default config. A project with `init` keeps using its own hooks, and `doctor` warns if both are present. Run `update` so the project's hooks know the plugin's agent names.

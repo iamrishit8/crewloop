@@ -40,6 +40,8 @@ export interface Run {
   snapshot?: Snapshot;
   /** Files the checks create or change, which no part has to own. */
   exempt?: string[];
+  /** Files that changed during one gate. Written again by a later one, they are exempt. */
+  suspects?: string[];
   /** What was changed when each tester started, by agent ID. Swept once a gate or later tester took its tests. */
   testing?: Record<string, { files: Snapshot; swept?: boolean }>;
   /**
