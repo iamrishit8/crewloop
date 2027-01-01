@@ -292,6 +292,11 @@ export const TASKS = [
       assert.equal(docs.get(10).owner, 2);
       assert.equal(docs.get(10).id, 10);
       reset();
+      as('t1', 'update', { id: 10, body: { id: 99 } });
+      assert.equal(docs.get(10).id, 10);
+      as('t1', 'update', { id: 10, body: { owner: 3 } });
+      assert.equal(docs.get(10).owner, 3);
+      reset();
       assert.equal(as('t1', 'update', { id: 11, body: { title: 'fixed' } }), 200);
       assert.equal(as('t1', 'deleteMany', { ids: [10, 11] }), 200);
       assert.equal(docs.size, 0);

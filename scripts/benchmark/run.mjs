@@ -72,7 +72,12 @@ function accepted(task, dir) {
     const load = (path) => import(pathToFileURL(${JSON.stringify(dir)} + '/' + path).href);
     await TASKS.find((t) => t.name === ${JSON.stringify(task.name)}).check(load);
     process.exit(0);`;
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 30_000 });
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    encoding: 'utf8',
+    timeout: 30_000,
+    // A fixed zone with clock changes, so work that depends on the machine's zone shows.
+    env: { ...env, TZ: 'America/New_York' },
+  });
   return result.status === 0;
 }
 
@@ -117,13 +122,15 @@ function session(task, mode) {
   const usage = Object.values(final.modelUsage ?? {});
   const sum = (key) => usage.reduce((total, model) => total + (model[key] ?? 0), 0);
   // A session that hit a usage limit or an API error says nothing about the work.
-  if (final.is_error !== false) throw new Error(`session did not run: ${final.result ?? result.error?.message ?? `exit ${result.status}`}`);
+  // A session cut off by the time limit is a failure of that setup, not a reason to stop.
+  const timedOut = result.error?.code === 'ETIMEDOUT';
+  if (!timedOut && final.is_error !== false) throw new Error(`session did not run: ${final.result ?? result.error?.message ?? `exit ${result.status}`}`);
   return {
     task: task.name,
     tier: task.tier,
     mode,
-    accepted: accepted(task, dir),
-    ended: final.subtype ?? `exit ${result.status}`,
+    accepted: !timedOut && accepted(task, dir),
+    ended: timedOut ? 'timed out' : (final.subtype ?? `exit ${result.status}`),
     cost: final.total_cost_usd,
     input: sum('inputTokens') + sum('cacheCreationInputTokens') + sum('cacheReadInputTokens'),
     output: sum('outputTokens'),
