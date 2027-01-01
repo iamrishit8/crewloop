@@ -127,3 +127,7 @@ Owner's decision. Autonomous mode may run a script that starts a new claude -p s
 
 ## 038: The autonomous runner checks what it commits and what it was allowed
 2027-01-01. Decision 036 overstated two things. A run ending `done` says nothing about changes made afterwards, so the runner commits only if the tree still matches the fingerprint that passed the gate. Reading settings once did not stop a session rewriting the checks, hooks or permissions on disk, so the runner records the config, runtime and Claude Code settings at approval and stops if they change. Trivial runs are refused, as nothing reviews them. Limits: this detects changes rather than preventing them, a session's commands can reach anything the user can, and changes outside the project folder, in a larger repository, are not in the fingerprint.
+
+## 2027-01-01: Keep the defaults after the harder benchmark
+
+Plain, solo and full all passed every task, so the results give nothing to tune against: they show cost (solo 1.65x, full 1.83x a plain session) but not quality. Models, prompts and tier rules stay until a task set that a plain session fails can show the effect of a change.

@@ -4,7 +4,7 @@ A self-checking agent crew for [Claude Code](https://claude.com/claude-code). Wo
 
 It runs inside your own Claude Code chat. No API key and no separate service. The optional [autonomous mode](#autonomous-mode) starts `claude -p` sessions for you.
 
-> **Early release.** Tried on small tasks on macOS. In the [first benchmark](https://github.com/iamrishit8/crewloop/blob/main/benchmark.md) it cost 1.85 times as much as a plain Claude Code session, and passed no more tasks. Use it for the enforced checks, not to save money.
+> **Early release.** Tried on small tasks on macOS. In [two benchmarks](https://github.com/iamrishit8/crewloop/blob/main/benchmark.md) it cost about 1.6 to 1.9 times as much as a plain Claude Code session, and passed no more tasks. Use it for the enforced checks, not to save money.
 
 ## Quick start
 

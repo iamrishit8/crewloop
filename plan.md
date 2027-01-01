@@ -233,10 +233,10 @@ Uses Claude allowance, so ask the owner before each benchmark. The first one use
 
 - [x] Independent code review of the work since 0.1.0
 - [ ] Fix what the review of those fixes left: files the gate flags must not become exempt from the freshness checks, and a gate with unexplained changes must not pass; carry the `dropped` warning when a run moves; autonomous mode in a subfolder must not commit changes outside it; recompute unbuilt parts at `gate` and `status`
-- [ ] Harder benchmark tasks that a plain session sometimes fails, with several runs of each
-- [ ] Compare plain, solo, and the full crew
+- [ ] Harder benchmark tasks that a plain session sometimes fails, with several runs of each (five multi-file tasks built; a plain session passed all of them)
+- [x] Compare plain, solo, and the full crew
 - [ ] Tune models, effort, prompts and tier rules from the results
-- [ ] Publish the new results, and correct the README if they change what it says
+- [x] Publish the new results, and correct the README if they change what it says
 
 **Exit:** the results show which tier is worth its cost for which kind of task, and the defaults follow them.
 
