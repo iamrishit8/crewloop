@@ -1,6 +1,6 @@
 {
   "name": "crewloop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Install a token-efficient, self-checking agent workflow into your project.",
   "license": "MIT",
   "type": "module",

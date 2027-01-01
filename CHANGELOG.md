@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (not yet published)
 
 - Fixed: a file that changes while the checks run no longer passes the gate or becomes permanently ignored. The gate asks to be run again, without using a retry, and ignores the file once the checks write it twice.
 - Fixed: `gate` and `status` recheck which parts are built against the contract as it is now, a run moved to a new session keeps its dropped-report warning, and autonomous mode in a subfolder of a repository commits nothing outside it. Run `update` to get these.
@@ -28,6 +28,8 @@
 - All checks in one gate run share a 9 minute budget, so a slow gate fails instead of being killed.
 
 ## 0.2.0 (2026-12-30)
+
+Never published to npm; included in 0.3.0.
 
 - `stats`: tokens by run, agent and model.
 - `update`: reapply your saved settings.

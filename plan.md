@@ -245,7 +245,7 @@ Uses Claude allowance, so ask the owner before each benchmark. The first one use
 Needs the owner.
 
 - [x] Publish 0.1.0 to npm
-- [ ] Publish the current version to npm with the authenticator code. 0.2.0 is ready and can go out at any time; until then the README and web page describe commands npm doesn't have
+- [ ] Publish the current version to npm with the authenticator code. 0.3.0 is ready: run `npm publish`. Until then the README and web page describe commands npm doesn't have. Afterwards, remove the "not on npm yet" notes from the web page and date the version in it and in the changelog
 - [ ] Try it on several real projects
 - [ ] Try it in interactive sessions, and in real sessions on Windows and Linux
 - [ ] Check that each agent's `effort` setting takes effect
